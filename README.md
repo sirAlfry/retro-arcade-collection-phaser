@@ -7,6 +7,10 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Platform](https://img.shields.io/badge/platform-Browser%20%28WebGL%29-lightgrey)
 
+<p align="center">
+  <img src="assets/retro_arcade_collection.png" alt="Retro Arcade Collection Preview" width="800"/>
+</p>
+
 ---
 
 ## ✨ Highlights
