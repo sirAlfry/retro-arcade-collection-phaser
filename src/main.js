@@ -1,4 +1,4 @@
-import Phaser from 'https://cdn.jsdelivr.net/npm/phaser@4.1.0/dist/phaser.esm.min.js';
+import Phaser from './lib/phaser.esm.min.js';
 
 import LauncherScene   from './scenes/LauncherScene.js';
 import SnakeScene      from './scenes/SnakeScene.js';

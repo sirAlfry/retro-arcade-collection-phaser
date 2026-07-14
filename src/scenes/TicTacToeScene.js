@@ -1,4 +1,4 @@
-import Phaser from 'https://cdn.jsdelivr.net/npm/phaser@4.1.0/dist/phaser.esm.min.js';
+import Phaser from '../lib/phaser.esm.min.js';
 
 const W = 800, H = 600;
 const CELL = 140, OFF_X = (W - CELL * 3) / 2, OFF_Y = (H - CELL * 3) / 2 + 10;

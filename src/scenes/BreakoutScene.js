@@ -1,4 +1,4 @@
-import Phaser from 'https://cdn.jsdelivr.net/npm/phaser@4.1.0/dist/phaser.esm.min.js';
+import Phaser from '../lib/phaser.esm.min.js';
 
 const W = 800, H = 600, BALL_R = 8;
 const PW = 110, PH = 12;
