@@ -11,6 +11,12 @@
   <img src="assets/retro_arcade_collection.png" alt="Retro Arcade Collection Preview" width="800"/>
 </p>
 
+<p align="center">
+  <a href="https://siralfry.github.io/retro-arcade-collection-phaser/">
+    <img src="https://img.shields.io/badge/▶%20GIOCA%20ORA-GitHub%20Pages-22c55e?style=for-the-badge&logo=github" alt="Gioca ora"/>
+  </a>
+</p>
+
 ---
 
 ## ✨ Highlights
