@@ -6,19 +6,26 @@ Utility scripts usati durante lo sviluppo del progetto. **Non fanno parte del gi
 
 ### `check_syntax.sh`
 
-Verifica che tutti i file `.js` in `src/` abbiano le graffe bilanciate (utile dopo modifiche manuali o patch veloci).
+Verifica la sintassi di tutti i file `.js` del progetto (`src/`, `src/ui/`, `src/shared/`, `src/scenes/`, `sw.js`).
+Se Node.js è installato usa `node --check` (il vero parser JavaScript, trova qualsiasi errore di sintassi); altrimenti ripiega sul controllo delle graffe bilanciate.
 
 ```bash
 bash tools/check_syntax.sh
+# oppure
+npm run check
 ```
 
 Output di esempio:
 ```
-OK  src/scenes/LauncherScene.js   [424 lines]
-OK  src/scenes/SnakeScene.js      [245 lines]
+Controllo: node --check
+
+OK  src/main.js                              [65 lines]
+OK  src/scenes/LauncherScene.js              [468 lines]
 ...
-10 OK, 0 problemi
+15 OK, 0 problemi
 ```
+
+> Su Windows esegui gli script `.sh` da **Git Bash** o **WSL**.
 
 ### `serve_local.sh`
 

@@ -2,16 +2,59 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- viewport-fit=cover: usa tutto lo schermo (notch inclusi), i margini sicuri sono gestiti nel CSS -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Retro Arcade Collection — Phaser 4</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; background: #0a0a14; overflow: hidden; }
-    body { display: flex; justify-content: center; align-items: center; }
-    canvas { display: block; image-rendering: pixelated; }
-  </style>
+  <meta name="description" content="9 giochi arcade classici (Snake, Tetris, Pong, Breakout, Space Invaders e altri) giocabili da PC, tablet e smartphone." />
+
+  <!-- Installabile come app (PWA): schermo intero e icona nella home -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0a0a14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Retro Arcade" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png" />
+
+  <link rel="stylesheet" href="src/ui/virtual-pad.css" />
 </head>
 <body>
+  <div id="app" class="pad-off">
+    <div id="stage"><div id="game"></div></div>
+
+    <!-- Gamepad virtuale (mostrato automaticamente sui dispositivi touch) -->
+    <div class="pad pad-left">
+      <div id="pad-sys" class="pad-row"></div>
+      <div id="pad-dpad" class="pad-row"></div>
+    </div>
+    <div class="pad pad-right">
+      <div id="pad-util" class="pad-row"></div>
+      <div id="pad-actions" class="pad-row"></div>
+    </div>
+  </div>
+  <div id="fab" hidden></div>
+
+  <div id="boot"><p><span>CARICAMENTO…</span></p></div>
+
+  <div id="file-warning" hidden>
+    <p>
+      ⚠️ Il gioco usa gli <b>ES Modules</b> e non può essere aperto con doppio clic (<code>file://</code>).<br />
+      Avvia un server locale nella cartella del progetto, ad esempio:<br /><br />
+      <code>npm run dev</code> &nbsp;oppure&nbsp; <code>python -m http.server 3000</code><br /><br />
+      poi apri <code>http://localhost:3000</code>
+    </p>
+  </div>
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('file-warning').hidden = false;
+      document.getElementById('boot').remove();
+    }
+  </script>
+  <noscript>
+    <p style="padding:24px;text-align:center">Per giocare serve JavaScript attivo nel browser.</p>
+  </noscript>
+
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

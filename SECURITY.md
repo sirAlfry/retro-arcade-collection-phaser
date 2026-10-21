@@ -18,7 +18,8 @@ Retro Arcade Collection è una **single-page application statica**:
 - Nessun **backend**, nessuna **API**, nessuna **autenticazione**.
 - Non raccoglie **dati personali**: niente analytics, niente cookie di tracciamento, niente account.
 - Salva solo dati locali in `localStorage` (high score). Questi dati sono visibili e modificabili dall'utente stesso — non è una vulnerabilità, è una caratteristica architetturale.
-- Carica risorse esterne solo da `cdn.jsdelivr.net` (Phaser 4 via CDN ESM) tramite HTTPS.
+- **Non carica risorse esterne**: Phaser 4 è incluso in locale (`src/lib/phaser.esm.min.js`).
+- Sulla versione pubblicata via HTTPS un **service worker** (`sw.js`) mette in cache solo i file del sito stesso (stessa origine), per il gioco offline.
 
 ### Cosa è considerato problema di sicurezza
 

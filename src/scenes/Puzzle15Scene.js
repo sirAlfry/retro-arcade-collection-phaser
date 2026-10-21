@@ -1,4 +1,5 @@
 import Phaser from '../lib/phaser.esm.min.js';
+import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
 
 const W = 800, H = 600;
 const GRID = 4;
@@ -7,14 +8,27 @@ const TOTAL = GRID * TILE + (GRID - 1) * GAP;
 const OX = (W - TOTAL) / 2;
 const OY = (H - TOTAL) / 2 + 20;
 
+/**
+ * Solvability rule for an even-width grid (4x4):
+ * counting the blank's row from the bottom starting at 1,
+ *   - blank on an EVEN row  → solvable iff the inversions are ODD
+ *   - blank on an ODD row   → solvable iff the inversions are EVEN
+ * (The previous formula was inverted: it rejected the solved board itself and
+ *  produced only unsolvable puzzles.)
+ */
 function isSolvable(tiles) {
   const flat = tiles.filter(v => v !== 0);
   let inv = 0;
   for (let i = 0; i < flat.length; i++)
     for (let j = i + 1; j < flat.length; j++)
       if (flat[i] > flat[j]) inv++;
-  const blankRow = 3 - Math.floor(tiles.indexOf(0) / GRID);
-  return (inv % 2 === 0) === (blankRow % 2 === 1);
+  const blankRowFromBottom = GRID - Math.floor(tiles.indexOf(0) / GRID); // 1..4
+  return (blankRowFromBottom % 2 === 0) ? (inv % 2 === 1) : (inv % 2 === 0);
+}
+
+function isSolvedBoard(tiles) {
+  for (let i = 0; i < 15; i++) if (tiles[i] !== i + 1) return false;
+  return tiles[15] === 0;
 }
 
 function shuffle(arr) {
@@ -26,8 +40,7 @@ function shuffle(arr) {
 
 function generateBoard() {
   const nums = [...Array(16).keys()]; // 0-15, 0 = blank
-  let tries = 0;
-  do { shuffle(nums); tries++; } while (!isSolvable(nums) && tries < 1000);
+  do { shuffle(nums); } while (!isSolvable(nums) || isSolvedBoard(nums));
   return nums;
 }
 
@@ -35,23 +48,30 @@ export default class Puzzle15Scene extends Phaser.Scene {
   constructor() { super({ key: 'Puzzle15Scene' }); }
 
   create() {
+    // Phaser reuses the scene instance: reset per-run flags here
+    this._leaving = false;
     this._reset();
     this._buildUI();
     this._setupInput();
-    this._buildPauseOverlay();
+    this.pauseMenu = createPauseMenu(this, {
+      items: [
+        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
+        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
+        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
+      ],
+    });
+
+    // Touch: tiles are tapped directly, only the system buttons are needed
+    useTouchLayout(this, { system: [SYS.pause(), SYS.restart(), SYS.menu()] });
   }
 
   _reset() {
     this.tiles = generateBoard();
     this.moves = 0;
-    this.startTime = Date.now();
+    this.elapsedMs = 0;     // counts only while playing
+    this.started = false;   // the clock starts with the first move
     this.ended = false;
     this.paused = false;
-    // Animated tile positions (smooth movement)
-    this.tilePos = this.tiles.map((_, i) => ({
-      col: i % GRID, row: Math.floor(i / GRID),
-      tx: i % GRID, ty: Math.floor(i / GRID),
-    }));
   }
 
   _buildUI() {
@@ -62,13 +82,16 @@ export default class Puzzle15Scene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '20px', color: '#3cc8ff',
     }).setOrigin(0.5).setDepth(10);
 
-    this.hudTxt = this.add.text(W/2, 44, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#b4f0b4',
+    this.hudTxt = this.add.text(W/2, 46, '', {
+      fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4',
     }).setOrigin(0.5).setDepth(10);
 
-    this.hintTxt = this.add.text(W/2, H - 12, 'Click tessera adiacente al vuoto  |  R: ricomincia  ESC: pausa  M: menu', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#787890',
+    this.hintTxt = this.add.text(W/2, H - 12, '', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
     }).setOrigin(0.5).setDepth(10);
+    bindHint(this, this.hintTxt,
+      'Click o frecce: sposta tessera  |  R: ricomincia  ESC/P: pausa  M: menu',
+      'Tocca una tessera vicina allo spazio vuoto');
 
     this.gBoard = this.add.graphics().setDepth(2);
     // Create tile texts
@@ -80,11 +103,12 @@ export default class Puzzle15Scene extends Phaser.Scene {
     );
 
     this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '26px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 3,
+      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
+      stroke: '#000', strokeThickness: 5,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 14, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#dcdcdc',
+    this.endSub = this.add.text(W/2, H/2 + 24, '', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
+      stroke: '#000', strokeThickness: 5,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
 
     this._redrawBoard();
@@ -132,7 +156,7 @@ export default class Puzzle15Scene extends Phaser.Scene {
   }
 
   _redrawHUD() {
-    const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsed = Math.floor(this.elapsedMs / 1000);
     this.hudTxt.setText(`Mosse: ${this.moves}  |  Tempo: ${elapsed}s`);
   }
 
@@ -146,13 +170,45 @@ export default class Puzzle15Scene extends Phaser.Scene {
     });
 
     const kb = this.input.keyboard;
-    kb.on('keydown-ESC', () => {
-      if (this.ended) return;
-      this.paused = !this.paused;
-      this.pauseContainer.setVisible(this.paused);
+    kb.addCapture('UP,DOWN,LEFT,RIGHT');
+    onPauseKeys(this, (e) => {
+      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
+      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
+      this._setPaused(!this.paused);
     });
-    kb.on('keydown-R', () => { this._reset(); this._redrawBoard(); this._redrawHUD(); this.endTxt.setVisible(false); this.endSub.setVisible(false); });
+    kb.on('keydown-R', () => this._restart());
     kb.on('keydown-M', () => this._returnToMenu());
+
+    // Arrows slide a tile INTO the blank: ← moves the tile on the right of the blank to the left, etc.
+    const slide = (dc, dr) => {
+      if (this.paused || this.ended) return;
+      const blank = this.tiles.indexOf(0);
+      const col = (blank % GRID) - dc, row = Math.floor(blank / GRID) - dr;
+      if (col < 0 || col >= GRID || row < 0 || row >= GRID) return;
+      this._tryMove(col, row);
+    };
+    kb.on('keydown-LEFT',  () => slide(-1, 0));
+    kb.on('keydown-RIGHT', () => slide(1, 0));
+    kb.on('keydown-UP',    () => slide(0, -1));
+    kb.on('keydown-DOWN',  () => slide(0, 1));
+  }
+
+  _setPaused(on) {
+    this.paused = on;
+    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
+  }
+
+  autoPause() {
+    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
+  }
+
+  _restart() {
+    this._reset();
+    this.pauseMenu.hide();
+    this._redrawBoard();
+    this._redrawHUD();
+    this.endTxt.setVisible(false);
+    this.endSub.setVisible(false);
   }
 
   _tryMove(col, row) {
@@ -165,6 +221,7 @@ export default class Puzzle15Scene extends Phaser.Scene {
     // Swap
     [this.tiles[idx], this.tiles[blankIdx]] = [this.tiles[blankIdx], this.tiles[idx]];
     this.moves++;
+    this.started = true;
     this._redrawBoard();
     this._redrawHUD();
 
@@ -172,26 +229,15 @@ export default class Puzzle15Scene extends Phaser.Scene {
   }
 
   _isSolved() {
-    for (let i = 0; i < 15; i++) if (this.tiles[i] !== i + 1) return false;
-    return this.tiles[15] === 0;
+    return isSolvedBoard(this.tiles);
   }
 
   _win() {
     this.ended = true;
-    const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsed = Math.floor(this.elapsedMs / 1000);
     this.endTxt.setText('🎉 RISOLTO!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s  |  R: rigioca  M: menu`).setVisible(true);
-  }
-
-  _buildPauseOverlay() {
-    this.pauseContainer = this.add.container(0, 0).setDepth(50).setVisible(false);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x000000, 0.72); bg.fillRect(0, 0, W, H);
-    this.pauseContainer.add([
-      bg,
-      this.add.text(W/2, H/2 - 50, 'PAUSA', { fontFamily:'monospace', fontSize:'28px', color:'#f0f0f0' }).setOrigin(0.5),
-      this.add.text(W/2, H/2 + 10, 'ESC: Riprendi\nR: Ricomincia\nM: Menu', { fontFamily:'monospace', fontSize:'15px', color:'#c8c8e0', align:'center' }).setOrigin(0.5),
-    ]);
+    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
+      pick('R: rigioca   M/ESC: menu', 'Riavvia o torna al Menu con i pulsanti')).setVisible(true);
   }
 
   _returnToMenu() {
@@ -201,5 +247,10 @@ export default class Puzzle15Scene extends Phaser.Scene {
     this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
   }
 
-  update() { this._redrawHUD(); }
+  update(time, delta) {
+    if (this.started && !this.paused && !this.ended) {
+      this.elapsedMs += delta;
+      this._redrawHUD();
+    }
+  }
 }

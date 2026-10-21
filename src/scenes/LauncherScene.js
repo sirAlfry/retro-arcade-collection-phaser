@@ -1,4 +1,5 @@
 import Phaser from '../lib/phaser.esm.min.js';
+import { useTouchLayout, bindHint, isTouchUI, SYS, noRepeat } from '../shared/SceneKit.js';
 
 const W = 800, H = 600;
 
@@ -15,20 +16,33 @@ const SCENE_KEYS = [
 ];
 
 const COMMANDS = {
-  'Tic Tac Toe':    'Click: posiziona X/O  |  T: modalità  |  R: riavvia  |  M/ESC: menu',
-  'Snake':          'Frecce/WASD: muovi  |  R: riavvia  |  ESC: pausa  |  M: menu',
-  'Tetris':         '←→: muovi  ↑: ruota  SPC: drop  C: hold  |  ESC: pausa  |  M: menu',
-  'Pong':           'W/S: P1  ↑↓: P2  |  TAB: 1P/2P/AI  |  SPC: pausa  |  ESC: menu',
-  'Breakout':       'Mouse/A-D: paddle  |  ESC: pausa  |  M: menu',
-  'Space Invaders': '←→: muovi  SPC: spara  |  ESC: pausa  |  M: menu',
-  'Maze Runner':    'Frecce/WASD: muovi  |  1/2/3: difficoltà  |  ESC: pausa  |  M: menu',
-  'Memory Game':    'Click: scopri coppia  |  ESC: pausa  |  M: menu',
-  'Puzzle 15':      'Click tessera adiacente al vuoto  |  ESC: pausa  |  M: menu',
+  'Tic Tac Toe':    'Click/1-9: posiziona X/O  |  T: modalità  |  R: riavvia  |  ESC: menu',
+  'Snake':          'Frecce/WASD: muovi  |  R: riavvia  |  ESC/P: pausa  |  M: menu',
+  'Tetris':         '←→: muovi  ↑: ruota  SPC: drop  C: hold  |  ESC/P: pausa',
+  'Pong':           'W/S: P1  ↑↓: P2  |  TAB: modalità  |  SPC/P: pausa  |  ESC: menu',
+  'Breakout':       'Mouse/←→: paddle  SPC: lancia  |  ESC/P: pausa  |  M: menu',
+  'Space Invaders': '←→: muovi  SPC: spara (tieni premuto)  |  ESC/P: pausa',
+  'Maze Runner':    'Frecce/WASD: muovi  |  1/2/3: difficoltà  |  ESC/P: pausa',
+  'Memory Game':    'Click: scopri coppia  |  ESC/P: pausa  |  M: menu',
+  'Puzzle 15':      'Click/frecce: sposta tessera  |  ESC/P: pausa  |  M: menu',
+};
+
+// Commands shown when the touch controls are visible (phones / tablets)
+const COMMANDS_TOUCH = {
+  'Tic Tac Toe':    'Tocca una casella  |  Modalità: cambia avversario',
+  'Snake':          'Croce o swipe: cambia direzione',
+  'Tetris':         'Trascina: muovi  |  Tocca: ruota  |  Swipe giù: drop',
+  'Pong':           'Trascina a sinistra: P1  |  a destra: P2',
+  'Breakout':       'Trascina: racchetta  |  Tocca: lancia la palla',
+  'Space Invaders': 'Trascina: muovi  |  Tieni premuto: spara',
+  'Maze Runner':    'Croce o swipe: muovi  |  1/2/3: difficoltà',
+  'Memory Game':    'Tocca due carte per scoprire le coppie',
+  'Puzzle 15':      'Tocca una tessera vicina allo spazio vuoto',
 };
 
 const TILE_W = 200, TILE_H = 120;
-const MARGIN_X = 40, MARGIN_Y = 110;
 const SPACING_X = 30, SPACING_Y = 22;
+const MARGIN_X = (W - (3 * TILE_W + 2 * SPACING_X)) / 2, MARGIN_Y = 110;   // grid centred horizontally
 
 const COL_BG      = 0x14142a;
 const COL_GRID    = 0x1e1e32;
@@ -41,10 +55,12 @@ export default class LauncherScene extends Phaser.Scene {
   constructor() { super({ key: 'LauncherScene' }); }
 
   create() {
-    this.selected = 4;
+    // NB: Phaser reuses the same scene instance on every start: reset all state here
+    if (this.selected === undefined) this.selected = 4;
     this.pulse = 0;
     this.state = 'main'; // 'main' | 'credits'
     this.creditsScroll = 0;
+    this._launching = false;
 
     this._buildBackground();
     this._buildScanlines();
@@ -55,11 +71,8 @@ export default class LauncherScene extends Phaser.Scene {
     // Fade in when entering (from game scenes or first launch)
     this.cameras.main.fadeIn(300, 0, 0, 0);
 
-    // Called when returning from a game (scene.wake path)
-    this.events.on('wake', () => {
-      this.state = 'main';
-      this._refreshUI();
-    });
+    // Touch: tiles are tapped directly, only the credits button is needed
+    useTouchLayout(this, { system: [SYS.info('KeyC')] });
   }
 
   // ─── Background ─────────────────────────────────────────────────────────────
@@ -106,9 +119,9 @@ export default class LauncherScene extends Phaser.Scene {
       this.tileGraphics.push(g);
 
       // Label
-      const lbl = this.add.text(x + 10, y + TILE_H - 20, TILES[i].toUpperCase(), {
-        fontFamily: 'monospace', fontSize: '11px', color: '#dcdcff', alpha: 0.85,
-      }).setDepth(2);
+      const lbl = this.add.text(x + 10, y + TILE_H - 22, TILES[i].toUpperCase(), {
+        fontFamily: 'monospace', fontSize: '13px', color: '#dcdcff',
+      }).setAlpha(0.9).setDepth(2);
       this.tileLabels.push(lbl);
     }
 
@@ -162,13 +175,19 @@ export default class LauncherScene extends Phaser.Scene {
   }
 
   _thumbTetris(g, x, y, w, h) {
-    const blocks = [
-      { col: 0xe02828, bx: 24 }, { col: 0x2878dc, bx: 60 },
-      { col: 0xdcc81e, bx: 100 }, { col: 0x3cc850, bx: 140 }
+    // A few stacked tetrominoes (same colours as the game)
+    const c = 14;
+    const pieces = [
+      { col: 0xc82828, cells: [[0,5],[1,5],[2,5],[3,5]] },          // I (lying on the floor)
+      { col: 0x2878dc, cells: [[4,4],[5,4],[4,5],[5,5]] },          // O
+      { col: 0x3cc850, cells: [[6,4],[7,4],[7,5],[8,5]] },          // Z
+      { col: 0xa03cc8, cells: [[9,3],[9,4],[9,5],[10,5]] },         // L
+      { col: 0xdcc81e, cells: [[2,1],[3,1],[1,2],[2,2]] },          // S (falling)
     ];
-    blocks.forEach(({ col, bx }, i) => {
-      g.fillStyle(col); g.fillRect(x + bx - 24 + i*2, y + 8, 24, 16);
-    });
+    const ox = x + (w - 11 * c) / 2, oy = y + h - 6 * c;
+    pieces.forEach(({ col, cells }) => cells.forEach(([cx, cy]) => {
+      g.fillStyle(col); g.fillRect(ox + cx * c, oy + cy * c, c - 2, c - 2);
+    }));
   }
 
   _thumbPong(g, x, y, w, h) {
@@ -221,11 +240,13 @@ export default class LauncherScene extends Phaser.Scene {
   }
 
   _thumbPuzzle15(g, x, y, w, h) {
-    const cols = 4, tile = Math.floor((w - 12) / cols);
+    // Tile size limited by BOTH width and height (it used to overflow the card)
+    const gap = 3, tile = Math.floor(Math.min((w - 3 * gap) / 4, (h - 3 * gap) / 4));
+    const ox = x + (w - (4 * tile + 3 * gap)) / 2;
     for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
       if (r === 3 && c === 3) continue;
-      g.fillStyle(0x505050);
-      g.fillRect(x + c*(tile+3), y + r*(tile+3), tile, tile);
+      g.fillStyle((r * 4 + c) % 5 === 0 ? 0x285a28 : 0x323264);
+      g.fillRect(ox + c*(tile+gap), y + r*(tile+gap), tile, tile);
     }
   }
 
@@ -239,19 +260,23 @@ export default class LauncherScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(10);
 
     this.subtitleText = this.add.text(W/2, 66, 'Python → Phaser 4  |  Sir Alfry', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#f0f0f0', alpha: 0.75,
-    }).setOrigin(0.5).setDepth(10);
+      fontFamily: 'monospace', fontSize: '13px', color: '#f0f0f0',
+    }).setOrigin(0.5).setAlpha(0.75).setDepth(10);
 
-    // Footer hint
-    this.hintText = this.add.text(W/2, H - 14, 'ENTER/CLICK: Avvia  |  ↑↓←→: Naviga  |  C: Crediti', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#b4b4c8',
+    // Footer hint (keyboard or touch wording)
+    this.hintText = this.add.text(W/2, H - 14, '', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#b4b4c8',
     }).setOrigin(0.5).setDepth(10);
+    bindHint(this, this.hintText,
+      'ENTER/CLICK: Avvia  |  ↑↓←→: Naviga  |  C: Crediti',
+      'TOCCA un gioco per iniziare  |  i: Crediti');
 
     // Info panel (commands for selected game)
     this.infoPanel = this.add.graphics().setDepth(9);
-    this.infoText  = this.add.text(12, H - 44, '', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#c8c8e0',
+    this.infoText  = this.add.text(12, H - 46, '', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#c8c8e0',
     }).setDepth(10);
+    bindHint(this, this.infoText, () => this._infoLine(COMMANDS), () => this._infoLine(COMMANDS_TOUCH));
 
     // Credits overlay (hidden initially)
     this.creditsContainer = this.add.container(0, 0).setDepth(200).setVisible(false);
@@ -265,14 +290,17 @@ export default class LauncherScene extends Phaser.Scene {
     this._drawSelectionGlow();
   }
 
+  _infoLine(dict) {
+    return TILES[this.selected] + '  —  ' + (dict[TILES[this.selected]] || '');
+  }
+
   _drawInfoPanel() {
-    const cmd = COMMANDS[TILES[this.selected]] || '';
     this.infoPanel.clear();
     this.infoPanel.fillStyle(0x000000, 0.55);
-    this.infoPanel.fillRect(0, H - 52, W, 52);
+    this.infoPanel.fillRect(0, H - 54, W, 54);
     this.infoPanel.lineStyle(2, COL_NEON_I, 0.7);
-    this.infoPanel.strokeRect(0, H - 52, W, 52);
-    this.infoText.setText(TILES[this.selected] + '  —  ' + cmd);
+    this.infoPanel.strokeRect(0, H - 54, W, 54);
+    this.infoText.setText(this._infoLine(isTouchUI() ? COMMANDS_TOUCH : COMMANDS));
   }
 
   _drawSelectionGlow() {
@@ -312,21 +340,42 @@ export default class LauncherScene extends Phaser.Scene {
       { text: 'Memory Game · Puzzle 15 · Tic Tac Toe', size: 12, color: '#dcdcff' },
       { text: '', size: 12, color: '#ffffff' },
       { text: 'Licenza MIT', size: 12, color: '#a0a0b8' },
-      { text: '', size: 12, color: '#ffffff' },
-      { text: 'ESC / C: Chiudi crediti', size: 12, color: '#787890' },
     ];
 
+    // Each line keeps its own base Y (lines have different font sizes)
     this.creditsItems = [];
     let yo = 60;
     lines.forEach(({ text, size, color }) => {
       const t = this.add.text(W / 2, yo, text, {
-        fontFamily: 'monospace', fontSize: `${size}px`, color,
+        fontFamily: 'monospace', fontSize: `${size + 2}px`, color,
       }).setOrigin(0.5);
+      t.baseY = yo;
       this.creditsContainer.add(t);
       this.creditsItems.push(t);
-      yo += size + 10;
+      yo += size + 14;
     });
     this.creditsTotalH = yo;
+
+    // Fixed footer (does not scroll)
+    const footBg = this.add.graphics();
+    footBg.fillStyle(0x000000, 1);
+    footBg.fillRect(0, H - 40, W, 40);
+    const foot = this.add.text(W / 2, H - 20, '', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
+    }).setOrigin(0.5);
+    bindHint(this, foot, 'ESC / C / Click: chiudi crediti', 'Tocca lo schermo per chiudere');
+    this.creditsContainer.add([footBg, foot]);
+  }
+
+  _openCredits() {
+    this.state = 'credits';
+    this.creditsScroll = H;         // start with the credits at their natural position
+    this.creditsContainer.setVisible(true);
+  }
+
+  _closeCredits() {
+    this.state = 'main';
+    this.creditsContainer.setVisible(false);
   }
 
   // ─── Input ──────────────────────────────────────────────────────────────────
@@ -362,21 +411,12 @@ export default class LauncherScene extends Phaser.Scene {
       if (this.state !== 'main') return;
       this._launchGame(this.selected);
     });
-    kb.on('keydown-C', () => {
-      if (this.state === 'main') {
-        this.state = 'credits';
-        this.creditsContainer.setVisible(true);
-        this.creditsScroll = 0;
-      } else if (this.state === 'credits') {
-        this.state = 'main';
-        this.creditsContainer.setVisible(false);
-      }
-    });
+    kb.on('keydown-C', noRepeat(() => {
+      if (this.state === 'main') this._openCredits();
+      else if (this.state === 'credits') this._closeCredits();
+    }));
     kb.on('keydown-ESC', () => {
-      if (this.state === 'credits') {
-        this.state = 'main';
-        this.creditsContainer.setVisible(false);
-      }
+      if (this.state === 'credits') this._closeCredits();
     });
 
     // Mouse hover on tiles
@@ -389,18 +429,24 @@ export default class LauncherScene extends Phaser.Scene {
       });
     });
 
-    // Mouse click on tiles
+    // Mouse click / tap on tiles (a tap anywhere closes the credits)
     this.input.on('pointerdown', (ptr) => {
+      if (this.state === 'credits') { this._closeCredits(); return; }
       if (this.state !== 'main') return;
-      this.tileRects.forEach(({ x, y, w, h }, i) => {
-        if (ptr.x >= x && ptr.x <= x+w && ptr.y >= y && ptr.y <= y+h) {
-          this._launchGame(i);
-        }
-      });
+      const i = this.tileRects.findIndex(({ x, y, w, h }) =>
+        ptr.x >= x && ptr.x <= x+w && ptr.y >= y && ptr.y <= y+h);
+      if (i !== -1) {
+        this.selected = i;
+        this._refreshUI();
+        this._launchGame(i);
+      }
     });
   }
 
   _launchGame(idx) {
+    // Guard: a double click / ENTER spam must not start two games at once
+    if (this._launching) return;
+    this._launching = true;
     this.cameras.main.fadeOut(200, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
       this.scene.start(SCENE_KEYS[idx]);
@@ -414,14 +460,11 @@ export default class LauncherScene extends Phaser.Scene {
     this._drawSelectionGlow();
 
     if (this.state === 'credits') {
+      // Movie-style credits: scroll up, then re-enter from the bottom
       this.creditsScroll += delta * 0.025;
-      const wrap = this.creditsTotalH + H;
-      const offset = this.creditsScroll % wrap;
-      this.creditsItems.forEach((t, i) => {
-        // Items were placed starting at y=60; scroll them
-        const baseY = 60 + i * 24;
-        t.setY(baseY - offset + H * 0.1);
-      });
+      const loop = this.creditsTotalH + H;
+      const offset = this.creditsScroll % loop;
+      this.creditsItems.forEach((t) => t.setY(t.baseY + H - offset));
     }
   }
 }

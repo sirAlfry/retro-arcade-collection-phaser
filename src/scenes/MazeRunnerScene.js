@@ -1,4 +1,5 @@
 import Phaser from '../lib/phaser.esm.min.js';
+import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
 
 const W = 800, H = 600;
 
@@ -24,17 +25,37 @@ function generateMaze(cols, rows) {
 }
 
 const DIFFICULTIES = { easy: [15,11], medium: [21,15], hard: [31,21] };
+const DIFF_LABEL = { easy: 'Facile', medium: 'Media', hard: 'Difficile' };
 
 export default class MazeRunnerScene extends Phaser.Scene {
   constructor() { super({ key: 'MazeRunnerScene' }); }
 
   create() {
-    this.difficulty = 'easy';
+    // Phaser reuses the scene instance: reset per-run flags here
+    this._leaving = false;
+    if (!this.difficulty) this.difficulty = 'easy';   // remembered between visits
     this._reset();
     this._buildGraphics();
     this._setupInput();
-    this._buildPauseOverlay();
-    this._buildDiffPanel();
+    this.pauseMenu = createPauseMenu(this, {
+      items: [
+        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
+        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
+        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
+      ],
+    });
+    this._updateHUD();
+
+    useTouchLayout(this, {
+      system: [SYS.pause(), SYS.restart(), SYS.menu()],
+      dpad: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', mode: 'repeat', delay: 200, rate: 95 },
+      actions: [
+        { label: '1', sub: 'Facile',    key: 'Digit1' },
+        { label: '2', sub: 'Media',     key: 'Digit2' },
+        { label: '3', sub: 'Difficile', key: 'Digit3' },
+      ],
+      gestures: { swipe: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }, step: 34 },
+    });
   }
 
   _reset() {
@@ -52,7 +73,8 @@ export default class MazeRunnerScene extends Phaser.Scene {
     if (cols > 2) this.maze[rows-1][cols-2] = 0;
     if (rows > 2) this.maze[rows-2][cols-1] = 0;
     this.moves = 0;
-    this.startTime = Date.now();
+    this.elapsedMs = 0;        // counts only while actually playing (not in pause)
+    this.started = false;      // the clock starts with the first move
     this.breadcrumbs = new Set();
     this.breadcrumbs.add(`${this.px},${this.py}`);
     this.ended = false;
@@ -62,20 +84,23 @@ export default class MazeRunnerScene extends Phaser.Scene {
   _buildGraphics() {
     this.gMaze   = this.add.graphics().setDepth(1);
     this.gPlayer = this.add.graphics().setDepth(3);
-    this.hudTxt  = this.add.text(10, 10, '', { fontFamily: 'monospace', fontSize: '13px', color: '#b4f0b4' }).setDepth(10);
-    this.hintTxt = this.add.text(W - 10, 10, 'ESC: pausa  M: menu  1/2/3: difficoltà', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#787890',
+    this.hudTxt  = this.add.text(10, 12, '', { fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4' }).setDepth(10);
+    this.hintTxt = this.add.text(W - 10, 12, '', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
     }).setOrigin(1, 0).setDepth(10);
+    bindHint(this, this.hintTxt, 'ESC/P: pausa  M: menu  1/2/3: difficoltà', 'Croce o swipe per muoverti');
 
     this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '26px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 3,
+      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
+      stroke: '#000', strokeThickness: 4,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 14, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#dcdcdc',
+    this.endSub = this.add.text(W/2, H/2 + 24, '', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
+      stroke: '#000', strokeThickness: 4,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
 
     this._drawMaze();
+    this._drawPlayer();
   }
 
   _drawMaze() {
@@ -117,6 +142,7 @@ export default class MazeRunnerScene extends Phaser.Scene {
 
   _setupInput() {
     const kb = this.input.keyboard;
+    kb.addCapture('UP,DOWN,LEFT,RIGHT');
     const move = (dx, dy) => {
       if (this.paused || this.ended) return;
       const nx = this.px + dx, ny = this.py + dy;
@@ -124,9 +150,10 @@ export default class MazeRunnerScene extends Phaser.Scene {
       if (this.maze[ny][nx] === 1) return;
       this.px = nx; this.py = ny;
       this.moves++;
+      this.started = true;
       this.breadcrumbs.add(`${nx},${ny}`);
       this._drawMaze(); this._drawPlayer();
-      this.hudTxt.setText(`Mosse: ${this.moves}  |  Tempo: ${Math.floor((Date.now()-this.startTime)/1000)}s  |  Diff: ${this.difficulty}`);
+      this._updateHUD();
       if (nx === this.goal[0] && ny === this.goal[1]) this._win();
     };
     kb.on('keydown-LEFT',  () => move(-1, 0));
@@ -137,47 +164,52 @@ export default class MazeRunnerScene extends Phaser.Scene {
     kb.on('keydown-D',     () => move(1, 0));
     kb.on('keydown-W',     () => move(0, -1));
     kb.on('keydown-S',     () => move(0, 1));
-    kb.on('keydown-ONE',   () => { this.difficulty = 'easy';   this._restart(); });
-    kb.on('keydown-TWO',   () => { this.difficulty = 'medium'; this._restart(); });
-    kb.on('keydown-THREE', () => { this.difficulty = 'hard';   this._restart(); });
+    const setDiff = (d) => { this.difficulty = d; this._restart(); };
+    kb.on('keydown-ONE',   () => setDiff('easy'));
+    kb.on('keydown-TWO',   () => setDiff('medium'));
+    kb.on('keydown-THREE', () => setDiff('hard'));
+    kb.on('keydown-NUMPAD_ONE',   () => setDiff('easy'));
+    kb.on('keydown-NUMPAD_TWO',   () => setDiff('medium'));
+    kb.on('keydown-NUMPAD_THREE', () => setDiff('hard'));
     kb.on('keydown-R',     () => this._restart());
     kb.on('keydown-M',     () => this._returnToMenu());
-    kb.on('keydown-ESC',   () => {
-      if (this.ended) return;
-      this.paused = !this.paused;
-      this.pauseContainer.setVisible(this.paused);
+    onPauseKeys(this, (e) => {
+      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
+      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
+      this._setPaused(!this.paused);
     });
+  }
+
+  _setPaused(on) {
+    this.paused = on;
+    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
+  }
+
+  autoPause() {
+    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
+  }
+
+  _updateHUD() {
+    const secs = Math.floor(this.elapsedMs / 1000);
+    this.hudTxt.setText(`Mosse: ${this.moves}  |  Tempo: ${secs}s  |  ${DIFF_LABEL[this.difficulty]}`);
   }
 
   _win() {
     this.ended = true;
-    const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsed = Math.floor(this.elapsedMs / 1000);
     this.endTxt.setText('🎉 USCITA TROVATA!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s  |  R: rigioca  M: menu`).setVisible(true);
+    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
+      pick('R: rigioca   1/2/3: difficoltà   M/ESC: menu', 'Riavvia, scegli 1/2/3 o torna al Menu')).setVisible(true);
   }
 
   _restart() {
     this._reset();
+    this.pauseMenu?.hide();
     this._drawMaze();
     this._drawPlayer();
     this.endTxt.setVisible(false);
     this.endSub.setVisible(false);
-    this.hudTxt.setText(`Mosse: 0  |  Diff: ${this.difficulty}`);
-  }
-
-  _buildPauseOverlay() {
-    this.pauseContainer = this.add.container(0, 0).setDepth(50).setVisible(false);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x000000, 0.72); bg.fillRect(0, 0, W, H);
-    this.pauseContainer.add([
-      bg,
-      this.add.text(W/2, H/2 - 50, 'PAUSA', { fontFamily:'monospace', fontSize:'28px', color:'#f0f0f0' }).setOrigin(0.5),
-      this.add.text(W/2, H/2 + 10, 'ESC: Riprendi\nR: Ricomincia\nM: Menu', { fontFamily:'monospace', fontSize:'15px', color:'#c8c8e0', align:'center' }).setOrigin(0.5),
-    ]);
-  }
-
-  _buildDiffPanel() {
-    this.hudTxt.setText(`Mosse: 0  |  Diff: ${this.difficulty}`);
+    this._updateHUD();
   }
 
   _returnToMenu() {
@@ -187,5 +219,10 @@ export default class MazeRunnerScene extends Phaser.Scene {
     this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
   }
 
-  update() { this._drawPlayer(); }
+  update(time, delta) {
+    if (this.started && !this.paused && !this.ended) {
+      this.elapsedMs += delta;
+      this._updateHUD();          // setText is a no-op when the text did not change
+    }
+  }
 }

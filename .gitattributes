@@ -1,0 +1,12 @@
+# Normalizza i fine riga: nel repository LF, sul tuo PC quelli nativi del sistema.
+# Evita che git segnali come "modificati" tutti i file solo per CRLF/LF.
+* text=auto
+
+# Gli script bash devono restare LF anche su Windows (Git Bash / WSL)
+*.sh text eol=lf
+
+# File binari: mai convertire
+*.png binary
+*.jpg binary
+*.ico binary
+*.docx binary

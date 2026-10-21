@@ -1,4 +1,5 @@
 import Phaser from '../lib/phaser.esm.min.js';
+import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
 
 const W = 800, H = 600;
 
@@ -11,10 +12,22 @@ export default class MemoryGameScene extends Phaser.Scene {
   constructor() { super({ key: 'MemoryGameScene' }); }
 
   create() {
+    // Phaser reuses the scene instance: reset per-run flags here
+    this._leaving = false;
+    this.round = 0;
     this._reset();
     this._buildUI();
     this._setupInput();
-    this._buildPauseOverlay();
+    this.pauseMenu = createPauseMenu(this, {
+      items: [
+        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
+        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
+        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
+      ],
+    });
+
+    // Touch: cards are tapped directly, only the system buttons are needed
+    useTouchLayout(this, { system: [SYS.pause(), SYS.restart(), SYS.menu()] });
   }
 
   _reset() {
@@ -41,7 +54,9 @@ export default class MemoryGameScene extends Phaser.Scene {
     this.matched = 0;
     this.paused = false;
     this.ended = false;
-    this.startTime = Date.now();
+    this.elapsedMs = 0;   // counts only while playing (stops in pause / after the win)
+    this.started = false; // the clock starts with the first card
+    this.round++;         // invalidates delayed callbacks of the previous game
   }
 
   _buildUI() {
@@ -52,13 +67,16 @@ export default class MemoryGameScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '20px', color: '#3cc8ff',
     }).setOrigin(0.5).setDepth(10);
 
-    this.hudTxt = this.add.text(W/2, 48, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#b4f0b4',
+    this.hudTxt = this.add.text(W/2, 50, '', {
+      fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4',
     }).setOrigin(0.5).setDepth(10);
 
-    this.hintTxt = this.add.text(W/2, H - 12, 'Click: scopri  |  ESC: pausa  |  R: riavvia  |  M: menu', {
-      fontFamily: 'monospace', fontSize: '11px', color: '#787890',
+    this.hintTxt = this.add.text(W/2, H - 12, '', {
+      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
     }).setOrigin(0.5).setDepth(10);
+    bindHint(this, this.hintTxt,
+      'Click: scopri  |  ESC/P: pausa  |  R: riavvia  |  M: menu',
+      'Tocca due carte per trovare le coppie');
 
     this.gCards = this.add.graphics().setDepth(2);
     this.cardTexts = this.cards.map((c, i) => {
@@ -70,11 +88,12 @@ export default class MemoryGameScene extends Phaser.Scene {
     });
 
     this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '26px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 3,
+      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
+      stroke: '#000', strokeThickness: 5,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 14, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#dcdcdc',
+    this.endSub = this.add.text(W/2, H/2 + 24, '', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
+      stroke: '#000', strokeThickness: 5,
     }).setOrigin(0.5).setDepth(20).setVisible(false);
 
     this._redrawCards();
@@ -103,7 +122,7 @@ export default class MemoryGameScene extends Phaser.Scene {
     g.clear();
 
     this.cards.forEach((card, i) => {
-      const { x, y, w, h, cx, cy } = this._cardPos(i);
+      const { x, y, w, h } = this._cardPos(i);
       const t = this.cardTexts[i];
 
       if (card.matched) {
@@ -137,7 +156,7 @@ export default class MemoryGameScene extends Phaser.Scene {
   }
 
   _redrawHUD() {
-    const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsed = Math.floor(this.elapsedMs / 1000);
     this.hudTxt.setText(`Mosse: ${this.moves}  |  Coppie: ${this.matched}/8  |  Tempo: ${elapsed}s`);
   }
 
@@ -151,6 +170,7 @@ export default class MemoryGameScene extends Phaser.Scene {
           if (card.flipped || card.matched) return;
           if (this.selected.includes(i)) return;
           card.flipped = true;
+          this.started = true;
           this.selected.push(i);
           this._redrawCards();
           if (this.selected.length === 2) {
@@ -163,20 +183,44 @@ export default class MemoryGameScene extends Phaser.Scene {
     });
 
     const kb = this.input.keyboard;
-    kb.on('keydown-ESC', () => {
-      if (this.ended) return;
-      this.paused = !this.paused;
-      this.pauseContainer.setVisible(this.paused);
+    onPauseKeys(this, (e) => {
+      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
+      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
+      this._setPaused(!this.paused);
     });
-    kb.on('keydown-R', () => { this._reset(); this._redrawCards(); this._redrawHUD(); this.endTxt.setVisible(false); this.endSub.setVisible(false); });
+    kb.on('keydown-R', () => this._restart());
     kb.on('keydown-M', () => this._returnToMenu());
+  }
+
+  _setPaused(on) {
+    this.paused = on;
+    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
+  }
+
+  autoPause() {
+    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
+  }
+
+  _restart() {
+    this._reset();
+    this.pauseMenu.hide();
+    this._redrawCards();
+    this._redrawHUD();
+    this.endTxt.setVisible(false);
+    this.endSub.setVisible(false);
   }
 
   _checkMatch() {
     const [a, b] = this.selected;
+    const round = this.round;
+    // Input is locked in BOTH cases: a third card can never be flipped while
+    // the pair is being resolved (it used to stay face-up forever).
+    this.lockInput = true;
     if (this.cards[a].col === this.cards[b].col) {
       // Match!
       this.time.delayedCall(400, () => {
+        if (round !== this.round) return;   // the game was restarted meanwhile
+        this.lockInput = false;
         this.cards[a].matched = true;
         this.cards[b].matched = true;
         this.matched++;
@@ -187,8 +231,8 @@ export default class MemoryGameScene extends Phaser.Scene {
       });
     } else {
       // No match - flip back after delay
-      this.lockInput = true;
       this.time.delayedCall(900, () => {
+        if (round !== this.round) return;   // the game was restarted meanwhile
         this.cards[a].flipped = false;
         this.cards[b].flipped = false;
         this.selected = [];
@@ -201,20 +245,10 @@ export default class MemoryGameScene extends Phaser.Scene {
 
   _win() {
     this.ended = true;
-    const elapsed = Math.floor((Date.now() - this.startTime) / 1000);
+    const elapsed = Math.floor(this.elapsedMs / 1000);
     this.endTxt.setText('🎉 HAI VINTO!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s  |  R: rigioca  M: menu`).setVisible(true);
-  }
-
-  _buildPauseOverlay() {
-    this.pauseContainer = this.add.container(0, 0).setDepth(50).setVisible(false);
-    const bg = this.add.graphics();
-    bg.fillStyle(0x000000, 0.72); bg.fillRect(0, 0, W, H);
-    this.pauseContainer.add([
-      bg,
-      this.add.text(W/2, H/2 - 50, 'PAUSA', { fontFamily:'monospace', fontSize:'28px', color:'#f0f0f0' }).setOrigin(0.5),
-      this.add.text(W/2, H/2 + 10, 'ESC: Riprendi\nR: Ricomincia\nM: Menu', { fontFamily:'monospace', fontSize:'15px', color:'#c8c8e0', align:'center' }).setOrigin(0.5),
-    ]);
+    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
+      pick('R: rigioca   M/ESC: menu', 'Riavvia o torna al Menu con i pulsanti')).setVisible(true);
   }
 
   _returnToMenu() {
@@ -224,5 +258,10 @@ export default class MemoryGameScene extends Phaser.Scene {
     this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
   }
 
-  update() { this._redrawHUD(); }
+  update(time, delta) {
+    if (this.started && !this.paused && !this.ended) {
+      this.elapsedMs += delta;
+      this._redrawHUD();
+    }
+  }
 }

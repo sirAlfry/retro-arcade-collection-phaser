@@ -1,20 +1,39 @@
 #!/usr/bin/env bash
-# Verifica graffe bilanciate in tutti i file .js di src/
+# Verifica la sintassi di tutti i file .js del progetto.
+# - Con Node.js installato usa `node --check` (parser JavaScript vero)
+# - Senza Node ripiega sul controllo delle graffe bilanciate
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; fail=0
-for f in "$ROOT"/src/scenes/*.js "$ROOT"/src/main.js; do
+FILES=("$ROOT"/src/main.js "$ROOT"/sw.js "$ROOT"/src/ui/*.js "$ROOT"/src/shared/*.js "$ROOT"/src/scenes/*.js)
+
+if command -v node >/dev/null 2>&1; then
+  mode="node --check"
+else
+  mode="graffe bilanciate (Node.js non trovato)"
+fi
+echo "Controllo: $mode"
+echo ""
+
+for f in "${FILES[@]}"; do
   [ -f "$f" ] || continue
-  open=$(grep -o '{' "$f" | wc -l)
-  close=$(grep -o '}' "$f" | wc -l)
+  rel="${f#$ROOT/}"
   lines=$(wc -l < "$f")
-  name="${f##*/ROOT/}"
-  if [ "$open" -eq "$close" ]; then
-    printf "OK  %-40s [%s lines]\n" "$f" "$lines"
-    ok=$((ok+1))
+  if command -v node >/dev/null 2>&1; then
+    if err=$(node --check "$f" 2>&1); then
+      printf "OK  %-40s [%s lines]\n" "$rel" "$lines"; ok=$((ok+1))
+    else
+      printf "ERR %-40s\n%s\n" "$rel" "$err"; fail=$((fail+1))
+    fi
   else
-    printf "ERR %-40s  { %s  } %s  diff=%s\n" "$f" "$open" "$close" "$((open-close))"
-    fail=$((fail+1))
+    open=$(grep -o '{' "$f" | wc -l)
+    close=$(grep -o '}' "$f" | wc -l)
+    if [ "$open" -eq "$close" ]; then
+      printf "OK  %-40s [%s lines]\n" "$rel" "$lines"; ok=$((ok+1))
+    else
+      printf "ERR %-40s  { %s  } %s  diff=%s\n" "$rel" "$open" "$close" "$((open-close))"; fail=$((fail+1))
+    fi
   fi
 done
 echo ""
 echo "$ok OK, $fail problemi"
+[ "$fail" -eq 0 ]
