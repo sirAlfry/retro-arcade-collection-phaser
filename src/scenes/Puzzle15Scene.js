@@ -1,256 +1,156 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
-
-const W = 800, H = 600;
-const GRID = 4;
-const TILE = 100, GAP = 6;
-const TOTAL = GRID * TILE + (GRID - 1) * GAP;
-const OX = (W - TOTAL) / 2;
-const OY = (H - TOTAL) / 2 + 20;
-
 /**
- * Solvability rule for an even-width grid (4x4):
- * counting the blank's row from the bottom starting at 1,
- *   - blank on an EVEN row  → solvable iff the inversions are ODD
- *   - blank on an ODD row   → solvable iff the inversions are EVEN
- * (The previous formula was inverted: it rejected the solved board itself and
- *  produced only unsolvable puzzles.)
+ * Puzzle 15 — il classico gioco del quindici. Porting di puzzle15.py.
+ *
+ * * Sempre risolvibile (test di parità corretto, vedi src/logic/puzzle15.js)
+ * * un clic su una tessera nella riga/colonna del buco fa scorrere tutta la fila
+ * * le frecce spingono una tessera nel buco (si muove nella direzione della freccia)
+ * * animazione fluida di ogni tessera
+ * * le tessere al posto giusto si illuminano; colore in base alla riga di arrivo
+ * * mosse e tempo migliori vengono salvati
  */
-function isSolvable(tiles) {
-  const flat = tiles.filter(v => v !== 0);
-  let inv = 0;
-  for (let i = 0; i < flat.length; i++)
-    for (let j = i + 1; j < flat.length; j++)
-      if (flat[i] > flat[j]) inv++;
-  const blankRowFromBottom = GRID - Math.floor(tiles.indexOf(0) / GRID); // 1..4
-  return (blankRowFromBottom % 2 === 0) ? (inv % 2 === 1) : (inv % 2 === 0);
-}
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import { ptext } from '../shared/PixelText.js';
+import { SYS } from '../shared/SceneKit.js';
+import { getBest, recordBest } from '../core/scores.js';
+import { formatTime, Stopwatch } from '../core/util.js';
+import { SIZE, shuffled, isSolved, slide, push } from '../logic/puzzle15.js';
+import {
+  W, H, BG, WHITE, BLACK, NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, NEON_GREEN, fromRgb, lerpColor,
+} from '../core/palette.js';
 
-function isSolvedBoard(tiles) {
-  for (let i = 0; i < 15; i++) if (tiles[i] !== i + 1) return false;
-  return tiles[15] === 0;
-}
+const HUD_H = 44;
+const TILE = 110;
+const GAP = 8;
+const BOARD_PX = SIZE * TILE + (SIZE - 1) * GAP;
+const OFF_X = (W - BOARD_PX) / 2;
+const OFF_Y = HUD_H + (H - HUD_H - BOARD_PX) / 2;
+const ROW_COLORS = [NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, NEON_GREEN];
+const ARROWS = {
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+};
 
-function shuffle(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
+const tilePos = (i) => [OFF_X + (i % SIZE) * (TILE + GAP), OFF_Y + Math.floor(i / SIZE) * (TILE + GAP)];
+
+export default class Puzzle15Scene extends ArcadeScene {
+  constructor() { super('Puzzle15Scene'); }
+
+  touchLayout() { return { system: [SYS.pause(), SYS.restart()] }; }
+
+  setup() {
+    const frame = this.add.graphics().setDepth(0);
+    frame.fillStyle(fromRgb(10, 8, 26), 1);
+    frame.fillRoundedRect(OFF_X - 14, OFF_Y - 14, BOARD_PX + 28, BOARD_PX + 28, 14);
+    frame.lineStyle(3, NEON_YELLOW, 1);
+    frame.strokeRoundedRect(OFF_X - 12.5, OFF_Y - 12.5, BOARD_PX + 25, BOARD_PX + 25, 14);
+    frame.fillStyle(fromRgb(18, 16, 40), 1);
+    for (let i = 0; i < SIZE * SIZE; i++) { const [x, y] = tilePos(i); frame.fillRoundedRect(x, y, TILE, TILE, 10); }
+    this.gTiles = this.add.graphics().setDepth(1);
+    this.numbers = Array.from({ length: SIZE * SIZE - 1 }, (_, k) =>
+      ptext(this, 0, 0, String(k + 1), 6, WHITE, 'center', { shadow: BLACK }).setDepth(2));
+    this.txtMoves = ptext(this, 14, HUD_H / 2, '', 2, NEON_CYAN, 'midleft').setDepth(10);
+    this.txtTime = ptext(this, 190, HUD_H / 2, '', 2, NEON_GREEN, 'midleft').setDepth(10);
+    this.txtPlace = ptext(this, 370, HUD_H / 2, '', 2, NEON_MAGENTA, 'midleft').setDepth(10);
+    this.txtBest = ptext(this, W - 14, HUD_H / 2, '', 2, NEON_YELLOW, 'midright').setDepth(10);
+    this.newGame();
   }
-}
 
-function generateBoard() {
-  const nums = [...Array(16).keys()]; // 0-15, 0 = blank
-  do { shuffle(nums); } while (!isSolvable(nums) || isSolvedBoard(nums));
-  return nums;
-}
-
-export default class Puzzle15Scene extends Phaser.Scene {
-  constructor() { super({ key: 'Puzzle15Scene' }); }
-
-  create() {
-    // Phaser reuses the scene instance: reset per-run flags here
-    this._leaving = false;
-    this._reset();
-    this._buildUI();
-    this._setupInput();
-    this.pauseMenu = createPauseMenu(this, {
-      items: [
-        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
-        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
-        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
-      ],
-    });
-
-    // Touch: tiles are tapped directly, only the system buttons are needed
-    useTouchLayout(this, { system: [SYS.pause(), SYS.restart(), SYS.menu()] });
-  }
-
-  _reset() {
-    this.tiles = generateBoard();
+  newGame() {
+    this.tiles = shuffled();
     this.moves = 0;
-    this.elapsedMs = 0;     // counts only while playing
-    this.started = false;   // the clock starts with the first move
-    this.ended = false;
-    this.paused = false;
+    this.timer = new Stopwatch();
+    this.timer.running = false;
+    this.visual = {};
+    this.tiles.forEach((v, i) => { if (v) this.visual[v] = tilePos(i); });
+    this.bestMoves = getBest(this.store, 'puzzle15_moves');
+    this.bestTime = getBest(this.store, 'puzzle15_time');
+    this.won = 0;
   }
 
-  _buildUI() {
-    const bg = this.add.graphics().setDepth(0);
-    bg.fillStyle(0x14142a); bg.fillRect(0, 0, W, H);
-
-    this.add.text(W/2, 18, 'PUZZLE 15', {
-      fontFamily: 'monospace', fontSize: '20px', color: '#3cc8ff',
-    }).setOrigin(0.5).setDepth(10);
-
-    this.hudTxt = this.add.text(W/2, 46, '', {
-      fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4',
-    }).setOrigin(0.5).setDepth(10);
-
-    this.hintTxt = this.add.text(W/2, H - 12, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
-    }).setOrigin(0.5).setDepth(10);
-    bindHint(this, this.hintTxt,
-      'Click o frecce: sposta tessera  |  R: ricomincia  ESC/P: pausa  M: menu',
-      'Tocca una tessera vicina allo spazio vuoto');
-
-    this.gBoard = this.add.graphics().setDepth(2);
-    // Create tile texts
-    this.tileTxts = Array.from({ length: 16 }, (_, i) =>
-      this.add.text(0, 0, '', {
-        fontFamily: 'monospace', fontSize: '28px', color: '#f0f0ff',
-        fontStyle: 'bold',
-      }).setOrigin(0.5).setDepth(3)
-    );
-
-    this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 24, '', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-
-    this._redrawBoard();
-    this._redrawHUD();
+  apply(moved) {
+    if (!moved) return;
+    this.moves += moved;
+    this.timer.running = true;
+    Audio.play('slide');
   }
 
-  _tileXY(col, row) {
-    return {
-      x: OX + col * (TILE + GAP),
-      y: OY + row * (TILE + GAP),
-      cx: OX + col * (TILE + GAP) + TILE / 2,
-      cy: OY + row * (TILE + GAP) + TILE / 2,
-    };
+  onKey(e) {
+    if (this.won) return;
+    const d = ARROWS[e.code];
+    if (d) this.apply(push(this.tiles, ...d));
   }
 
-  _redrawBoard() {
-    const g = this.gBoard;
-    g.clear();
-
-    // Board background
-    g.fillStyle(0x0a0a18); g.fillRect(OX - 4, OY - 4, TOTAL + 8, TOTAL + 8);
-
-    this.tiles.forEach((val, idx) => {
-      const col = idx % GRID, row = Math.floor(idx / GRID);
-      const { x, y, cx, cy } = this._tileXY(col, row);
-      const t = this.tileTxts[idx];
-
-      if (val === 0) {
-        t.setText('');
+  onPointerDown(p) {
+    if (this.won) return;
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      const [x, y] = tilePos(i);
+      if (p.x >= x && p.x < x + TILE && p.y >= y && p.y < y + TILE) {
+        const moved = slide(this.tiles, i);
+        if (moved) this.apply(moved);
+        else Audio.play('error', 0.4);
         return;
       }
-
-      // Color based on position correctness
-      const correct = val === idx + 1;
-      const tileCol = correct ? 0x285a28 : 0x323264;
-      g.fillStyle(tileCol);
-      g.fillRoundedRect(x, y, TILE, TILE, 8);
-      g.lineStyle(2, correct ? 0x50a050 : 0x5050a0, 1);
-      g.strokeRoundedRect(x, y, TILE, TILE, 8);
-      // Highlight
-      g.fillStyle(0xffffff, 0.08); g.fillRect(x + 2, y + 2, TILE - 4, 8);
-
-      t.setText(String(val)).setPosition(cx, cy).setVisible(true);
-    });
-  }
-
-  _redrawHUD() {
-    const elapsed = Math.floor(this.elapsedMs / 1000);
-    this.hudTxt.setText(`Mosse: ${this.moves}  |  Tempo: ${elapsed}s`);
-  }
-
-  _setupInput() {
-    this.input.on('pointerdown', (ptr) => {
-      if (this.paused || this.ended) return;
-      const col = Math.floor((ptr.x - OX) / (TILE + GAP));
-      const row = Math.floor((ptr.y - OY) / (TILE + GAP));
-      if (col < 0 || col >= GRID || row < 0 || row >= GRID) return;
-      this._tryMove(col, row);
-    });
-
-    const kb = this.input.keyboard;
-    kb.addCapture('UP,DOWN,LEFT,RIGHT');
-    onPauseKeys(this, (e) => {
-      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
-      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
-      this._setPaused(!this.paused);
-    });
-    kb.on('keydown-R', () => this._restart());
-    kb.on('keydown-M', () => this._returnToMenu());
-
-    // Arrows slide a tile INTO the blank: ← moves the tile on the right of the blank to the left, etc.
-    const slide = (dc, dr) => {
-      if (this.paused || this.ended) return;
-      const blank = this.tiles.indexOf(0);
-      const col = (blank % GRID) - dc, row = Math.floor(blank / GRID) - dr;
-      if (col < 0 || col >= GRID || row < 0 || row >= GRID) return;
-      this._tryMove(col, row);
-    };
-    kb.on('keydown-LEFT',  () => slide(-1, 0));
-    kb.on('keydown-RIGHT', () => slide(1, 0));
-    kb.on('keydown-UP',    () => slide(0, -1));
-    kb.on('keydown-DOWN',  () => slide(0, 1));
-  }
-
-  _setPaused(on) {
-    this.paused = on;
-    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
-  }
-
-  autoPause() {
-    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
-  }
-
-  _restart() {
-    this._reset();
-    this.pauseMenu.hide();
-    this._redrawBoard();
-    this._redrawHUD();
-    this.endTxt.setVisible(false);
-    this.endSub.setVisible(false);
-  }
-
-  _tryMove(col, row) {
-    const idx = row * GRID + col;
-    const blankIdx = this.tiles.indexOf(0);
-    const blankCol = blankIdx % GRID, blankRow = Math.floor(blankIdx / GRID);
-    const adjDist = Math.abs(col - blankCol) + Math.abs(row - blankRow);
-    if (adjDist !== 1) return;
-
-    // Swap
-    [this.tiles[idx], this.tiles[blankIdx]] = [this.tiles[blankIdx], this.tiles[idx]];
-    this.moves++;
-    this.started = true;
-    this._redrawBoard();
-    this._redrawHUD();
-
-    if (this._isSolved()) this._win();
-  }
-
-  _isSolved() {
-    return isSolvedBoard(this.tiles);
-  }
-
-  _win() {
-    this.ended = true;
-    const elapsed = Math.floor(this.elapsedMs / 1000);
-    this.endTxt.setText('🎉 RISOLTO!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
-      pick('R: rigioca   M/ESC: menu', 'Riavvia o torna al Menu con i pulsanti')).setVisible(true);
-  }
-
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
-  }
-
-  update(time, delta) {
-    if (this.started && !this.paused && !this.ended) {
-      this.elapsedMs += delta;
-      this._redrawHUD();
     }
+  }
+
+  tick(dt) {
+    const follow = Math.min(1, dt * 18);   // ogni tessera scivola verso il suo posto
+    this.tiles.forEach((v, i) => {
+      if (!v) return;
+      const [tx, ty] = tilePos(i);
+      const vis = this.visual[v];
+      vis[0] += (tx - vis[0]) * follow;
+      vis[1] += (ty - vis[1]) * follow;
+    });
+    this.timer.update(dt);
+    if (this.won > 0) {
+      this.won -= dt;
+      if (this.won <= 0) this.finish();
+    } else if (this.moves > 0 && isSolved(this.tiles)) {
+      this.timer.stop();
+      for (let i = 0; i < 15; i++) {
+        const [x, y] = tilePos(i);
+        this.particles.burst(x + TILE / 2, y + TILE / 2, ROW_COLORS[Math.floor(i / SIZE)], 8, { speed: [60, 240], life: [0.4, 1] });
+      }
+      this.won = 0.75;
+    }
+  }
+
+  finish() {
+    const seconds = Math.round(this.timer.elapsed * 10) / 10;
+    const recMoves = recordBest(this.store, 'puzzle15_moves', this.moves, true);
+    const recTime = recordBest(this.store, 'puzzle15_time', seconds, true);
+    const bestMoves = getBest(this.store, 'puzzle15_moves', this.moves);
+    const bestTime = getBest(this.store, 'puzzle15_time', seconds);
+    this.endScreen('COMPLETATO!', [
+      `Mosse: ${this.moves}   Tempo: ${formatTime(seconds)}`,
+      `Record: ${bestMoves} mosse · ${formatTime(bestTime)}`,
+    ], { newRecord: recMoves || recTime, win: true });
+  }
+
+  draw() {
+    const g = this.gTiles;
+    g.clear();
+    let inPlace = 0;
+    this.tiles.forEach((v, i) => {
+      if (!v) return;
+      const [x0, y0] = this.visual[v];
+      const x = Math.round(x0), y = Math.round(y0);
+      const color = ROW_COLORS[Math.floor((v - 1) / SIZE)];
+      const correct = i === v - 1;
+      if (correct) inPlace += 1;
+      const base = lerpColor(fromRgb(26, 22, 56), color, correct ? 0.28 : 0.12);
+      g.fillStyle(fromRgb(4, 2, 12), 1); g.fillRoundedRect(x + 4, y + 5, TILE, TILE, 10);
+      g.fillStyle(base, 1); g.fillRoundedRect(x, y, TILE, TILE, 10);
+      g.lineStyle(3, correct ? color : lerpColor(color, BG, 0.55), 1);
+      g.strokeRoundedRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3, 10);
+      g.fillStyle(lerpColor(base, WHITE, 0.25), 1); g.fillRect(x + 10, y + 5, TILE - 20, 2);
+      this.numbers[v - 1].setPosition(x + TILE / 2, y + TILE / 2).setColor(correct ? WHITE : color);
+    });
+    this.txtMoves.setText(`MOSSE ${this.moves}`);
+    this.txtTime.setText(`TEMPO ${this.timer}`);
+    this.txtPlace.setText(`AL POSTO ${inPlace}/15`);
+    this.txtBest.setText(`RECORD ${this.bestMoves ? `${this.bestMoves} · ${formatTime(this.bestTime || 0)}` : '--'}`);
   }
 }

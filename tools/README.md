@@ -6,7 +6,7 @@ Utility scripts usati durante lo sviluppo del progetto. **Non fanno parte del gi
 
 ### `check_syntax.sh`
 
-Verifica la sintassi di tutti i file `.js` del progetto (`src/`, `src/ui/`, `src/shared/`, `src/scenes/`, `sw.js`).
+Verifica la sintassi di tutti i file `.js` del progetto (`src/`, `src/core/`, `src/logic/`, `src/ui/`, `src/shared/`, `src/scenes/`, `tests/`, `sw.js`).
 Se Node.js è installato usa `node --check` (il vero parser JavaScript, trova qualsiasi errore di sintassi); altrimenti ripiega sul controllo delle graffe bilanciate.
 
 ```bash
@@ -20,10 +20,13 @@ Output di esempio:
 Controllo: node --check
 
 OK  src/main.js                              [65 lines]
-OK  src/scenes/LauncherScene.js              [468 lines]
+OK  src/scenes/LauncherScene.js              [480 lines]
 ...
-15 OK, 0 problemi
+41 OK, 0 problemi
 ```
+
+> È un controllo veloce "di emergenza". Per la verifica completa usa gli script npm:
+> `npm test` (logica), `npm run lint` (ESLint), `npm run test:smoke` (i 9 giochi nel browser).
 
 > Su Windows esegui gli script `.sh` da **Git Bash** o **WSL**.
 

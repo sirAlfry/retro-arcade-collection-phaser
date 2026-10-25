@@ -4,7 +4,7 @@
 # - Senza Node ripiega sul controllo delle graffe bilanciate
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ok=0; fail=0
-FILES=("$ROOT"/src/main.js "$ROOT"/sw.js "$ROOT"/src/ui/*.js "$ROOT"/src/shared/*.js "$ROOT"/src/scenes/*.js)
+FILES=("$ROOT"/src/main.js "$ROOT"/sw.js "$ROOT"/src/core/*.js "$ROOT"/src/logic/*.js "$ROOT"/src/ui/*.js "$ROOT"/src/shared/*.js "$ROOT"/src/scenes/*.js "$ROOT"/tests/*.js "$ROOT"/tests/smoke/*.mjs)
 
 if command -v node >/dev/null 2>&1; then
   mode="node --check"

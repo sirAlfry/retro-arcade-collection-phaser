@@ -1,269 +1,229 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, noRepeat } from '../shared/SceneKit.js';
+/**
+ * Pong — il classico del 1972. Porting di pong.py.
+ *
+ * * Modalità scelta all'avvio: 1 giocatore contro la CPU (facile / medio /
+ *   difficile) oppure 2 giocatori.
+ * * La CPU *prevede* dove arriverà la palla (rimbalzi compresi), con un
+ *   ritardo di reazione e un errore di mira che dipendono dalla difficoltà.
+ * * Fisica indipendente dal frame rate (pixel al secondo), la palla accelera
+ *   a ogni colpo e l'angolo dipende da dove tocca la racchetta.
+ * * Countdown al servizio dopo ogni punto, vince chi arriva a 11.
+ * * Touch: trascina sulla metà sinistra (G1) o destra (G2): in due sullo
+ *   stesso tablet grazie al multi-touch.
+ */
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import { ptext } from '../shared/PixelText.js';
+import { SYS } from '../shared/SceneKit.js';
+import { getBest } from '../core/scores.js';
+import { PONG, AI_LEVELS, predictY } from '../logic/arcade.js';
+import { W, H, WHITE, TEXT_DIM, NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, fromRgb } from '../core/palette.js';
 
-const W = 800, H = 600;
-const PW = 10, PH = 80, BALL_R = 8, MAX_SPD = 12;
-const L_X = 30, R_X = W - 30 - PW;      // paddle left edges
-const WIN_SCORE = 11;
+const {
+  TOP, BOTTOM, PADDLE_W, PADDLE_H, PADDLE_X_MARGIN, PADDLE_SPEED, BALL_R, BALL_START_SPEED, BALL_MAX_SPEED,
+  SPEEDUP, MAX_BOUNCE_ANGLE, WIN_SCORE, SERVE_DELAY,
+} = PONG;
+const MODES = ['1 GIOCATORE · FACILE', '1 GIOCATORE · MEDIO', '1 GIOCATORE · DIFFICILE', '2 GIOCATORI'];
+const TRAIL = 12;
 
-const MODES = ['2P', '1P', 'AI'];
-const MODE_LABEL = {
-  '2P': '2 GIOCATORI',
-  '1P': '1P vs CPU (facile)',
-  'AI': '1P vs CPU (difficile)',
-};
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+const sign = () => (Math.random() < 0.5 ? -1 : 1);
 
-export default class PongScene extends Phaser.Scene {
-  constructor() { super({ key: 'PongScene' }); }
+class Paddle {
+  constructor(x) { this.x = x; this.y = H / 2; this.flash = 0; this.target = null; }
+  get rect() { return { x: Math.round(this.x - PADDLE_W / 2), y: Math.round(this.y - PADDLE_H / 2), w: PADDLE_W, h: PADDLE_H }; }
+  move(dy) { this.y = Math.max(TOP + PADDLE_H / 2, Math.min(BOTTOM - PADDLE_H / 2, this.y + dy)); }
+}
 
-  _reset() {
-    this.lY = H / 2; this.rY = H / 2;
-    this.lTarget = null; this.rTarget = null;   // touch / mouse drag targets
-    this.scoreL = 0; this.scoreR = 0;
-    this.paused = false;
-    this.winner = null;
-    this._resetBall();
-  }
-
-  _buildGraphics() {
-    const bg = this.add.graphics().setDepth(0);
-    bg.fillStyle(0x14142a); bg.fillRect(0, 0, W, H);
-
-    this.gTrail = this.add.graphics().setDepth(1);
-    this.gGame  = this.add.graphics().setDepth(2);
-
-    this.scoreL_txt = this.add.text(W/2 - 60, 24, '0', {
-      fontFamily: 'monospace', fontSize: '32px', color: '#b4f0b4',
-    }).setOrigin(0.5).setDepth(10);
-    this.scoreR_txt = this.add.text(W/2 + 60, 24, '0', {
-      fontFamily: 'monospace', fontSize: '32px', color: '#b4f0b4',
-    }).setOrigin(0.5).setDepth(10);
-    this.modeTxt = this.add.text(10, 10, '', {
-      fontFamily: 'monospace', fontSize: '14px', color: '#dcdcdc',
-    }).setDepth(10);
-    this.hintTxt = this.add.text(10, H - 22, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
-    }).setDepth(10);
-    bindHint(this, this.hintTxt,
-      'W/S: P1  ↑↓: P2  |  TAB: modalità  |  SPAZIO/P: pausa  |  ESC: menu',
-      'Trascina a sinistra: P1  |  a destra: P2 (modalità 2 giocatori)');
-
-    this.winTxt = this.add.text(W/2, H/2 - 40, '', {
-      fontFamily: 'monospace', fontSize: '28px', color: '#fac864',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.winSub = this.add.text(W/2, H/2 + 16, '', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-
-    this._updateModeText();
-  }
-
-  _updateModeText() {
-    this.modeTxt.setText(`Modalità: ${MODE_LABEL[this.mode]}`);
-  }
-
-  _setupInput() {
-    const kb = this.input.keyboard;
-    // TAB must be captured, otherwise the browser moves the focus away from the game
-    kb.addCapture('TAB,SPACE,UP,DOWN');
-    kb.on('keydown-TAB',   noRepeat(() => this._nextMode()));
-    kb.on('keydown-SPACE', () => {
-      if (this.winner) { this._newMatch(); return; }       // rematch
-      this._setPaused(!this.paused);
-    });
-    kb.on('keydown-ENTER', () => { if (this.winner) this._newMatch(); });
-    kb.on('keydown-P',   noRepeat(() => { if (!this.winner) this._setPaused(!this.paused); }));
-    kb.on('keydown-ESC', noRepeat(() => this._returnToMenu()));
-    kb.on('keydown-R',   () => this._newMatch());
-
-    // Touch / mouse drag: left half → left paddle, right half → right paddle (2P only)
-    const drag = (p) => {
-      if (this.paused || this.winner) return;
-      if (this.mode === '2P' && p.x > W / 2) this.rTarget = p.y;
-      else this.lTarget = p.y;
-    };
-    this.input.on('pointerdown', drag);
-    this.input.on('pointermove', (p) => { if (p.isDown) drag(p); });
-  }
-
-  _nextMode() {
-    this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
-    this._updateModeText();
-    this._newMatch();
-  }
-
-  _newMatch() {
-    this._reset();
-    this.pauseMenu.hide();
-    this.winTxt.setVisible(false);
-    this.winSub.setVisible(false);
-  }
-
-  _setPaused(on) {
-    this.paused = on;
-    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
-  }
-
-  autoPause() {
-    if (!this.winner && !this.paused && !this._leaving) this._setPaused(true);
-  }
-
-  _resetBall() {
-    this.bx = W / 2; this.by = H / 2;
-    const ang = (Math.random() * 0.4 - 0.2);
-    this.bvx = (Math.random() < 0.5 ? 1 : -1) * 6;
-    this.bvy = Math.sin(ang) * 4;
-    this.trail = [];
-  }
-
-  _aiMove(paddleY, difficulty) {
-    const spd = [4, 5, 6][difficulty - 1] || 5;
-    if (difficulty === 1 && Math.random() < 0.4) return 0;
-    if (paddleY + 10 < this.by) return spd;
-    if (paddleY - 10 > this.by) return -spd;
-    return 0;
-  }
-
-  _clampSpeed() {
-    const spd = Math.hypot(this.bvx, this.bvy);
-    if (spd > MAX_SPD) { this.bvx *= MAX_SPD / spd; this.bvy *= MAX_SPD / spd; }
-  }
-
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
-  }
-
-  create() {
-    // Phaser reuses the scene instance: reset per-run flags here
-    this._leaving = false;
-    if (!this.mode) this.mode = '2P';   // the chosen mode survives restarts
-
-    this._reset();
-    this._buildGraphics();
-    this.pauseMenu = createPauseMenu(this, {
-      items: [
-        { label: 'Riprendi',   key: 'SPAZIO/P', action: () => this._setPaused(false) },
-        { label: 'Ricomincia', key: 'R',      action: () => this._newMatch() },
-        { label: 'Menu',       key: 'ESC',    action: () => this._returnToMenu() },
-      ],
-    });
-    this._setupInput();
-
-    // Pre-create cursor keys and WASD keys for polling
-    this.cursors = this.input.keyboard.createCursorKeys();
-    this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
-    this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
-
-    useTouchLayout(this, {
-      system: [SYS.pause('Space'), SYS.restart(), SYS.mode('Tab'), SYS.menu('Escape')],
-    });
-  }
-
-  /** Moves a paddle towards a drag target (fast, but not a teleport). */
-  _follow(y, target, dt) {
-    if (target === null) return y;
-    const maxStep = 14 * dt;
-    return y + Phaser.Math.Clamp(target - y, -maxStep, maxStep);
-  }
-
-  update(time, delta) {
-    this._draw();
-    if (this.paused || this.winner) return;
-    const dt = Math.min(delta, 50) / 16.67;   // clamp: no huge jumps after a lag spike
-
-    // Player 1 (left paddle): keyboard has priority over the drag target
-    if (this.keyW.isDown || this.keyS.isDown) this.lTarget = null;
-    if (this.keyW.isDown) this.lY -= 6 * dt;
-    if (this.keyS.isDown) this.lY += 6 * dt;
-    this.lY = this._follow(this.lY, this.lTarget, dt);
-    this.lY = Phaser.Math.Clamp(this.lY, PH/2, H - PH/2);
-
-    // Player 2 / AI (right paddle)
-    if (this.mode === '2P') {
-      if (this.cursors.up.isDown || this.cursors.down.isDown) this.rTarget = null;
-      if (this.cursors.up.isDown)   this.rY -= 6 * dt;
-      if (this.cursors.down.isDown) this.rY += 6 * dt;
-      this.rY = this._follow(this.rY, this.rTarget, dt);
-    } else {
-      const diff = this.mode === 'AI' ? 3 : 1;
-      this.rY += this._aiMove(this.rY, diff) * dt;
+/** Racchetta della CPU con imperfezioni "umane". */
+class CPU {
+  constructor(profile) { this.profile = profile; this.target = H / 2; this.lookTimer = 0; this.error = 0; }
+  newRally() { this.error = rand(-this.profile.error, this.profile.error); }
+  update(dt, paddle, ball) {
+    this.lookTimer -= dt;
+    if (this.lookTimer <= 0) {
+      this.lookTimer = this.profile.reaction;
+      this.target = ball.vx > 0 ? predictY(ball.x, ball.y, ball.vx, ball.vy, paddle.rect.x) + this.error : H / 2;
     }
-    this.rY = Phaser.Math.Clamp(this.rY, PH/2, H - PH/2);
+    const diff = this.target - paddle.y;
+    const step = this.profile.speed * dt;
+    if (Math.abs(diff) > 4) paddle.move(Math.max(-step, Math.min(step, diff)));
+  }
+}
 
-    // Ball
-    this.trail.push({ x: this.bx, y: this.by, life: 10 });
-    this.trail = this.trail.filter(t => t.life-- > 0);
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-    this.bx += this.bvx * dt;
-    this.by += this.bvy * dt;
+export default class PongScene extends ArcadeScene {
+  constructor() { super('PongScene'); this.shakeMax = 7; }
 
-    // Top / bottom wall
-    if (this.by - BALL_R <= 0) { this.by = BALL_R;     this.bvy = Math.abs(this.bvy); }
-    if (this.by + BALL_R >= H) { this.by = H - BALL_R; this.bvy = -Math.abs(this.bvy); }
+  touchLayout() { return { system: [SYS.pause(), SYS.restart()] }; }
 
-    // Paddle collisions: only while the ball moves towards the paddle and has not
-    // already passed it (otherwise it could "bounce" off the back of the paddle)
-    const hitsY = (py) => this.by + BALL_R >= py - PH/2 && this.by - BALL_R <= py + PH/2;
-    if (this.bvx < 0 && this.bx - BALL_R <= L_X + PW && this.bx >= L_X && hitsY(this.lY)) {
-      this.bx = L_X + PW + BALL_R;
-      this.bvx = Math.abs(this.bvx);
-      this.bvy += ((this.by - this.lY) / (PH/2)) * 3;
-      this._clampSpeed();
+  async setup() {
+    const choice = await this.selectMenu('PONG', MODES, ['Scegli la modalità di gioco'], 1);
+    if (choice === null) return;
+    this.mode = choice;
+    this.vsCpu = choice < 3;
+    this.cpu = this.vsCpu ? new CPU(AI_LEVELS[choice]) : null;
+
+    const field = this.add.graphics().setDepth(0);
+    field.fillStyle(fromRgb(70, 70, 120), 1);
+    field.fillRect(0, TOP - 4, W, 4);
+    field.fillRect(0, BOTTOM, W, 4);
+    field.fillStyle(fromRgb(60, 60, 105), 1);
+    for (let y = TOP + 6; y < BOTTOM; y += 26) field.fillRect(W / 2 - 3, y, 6, 14);
+
+    this.scoreL = ptext(this, W / 2 - 60, 30, '0', 6, NEON_CYAN, 'midtop').setDepth(1);
+    this.scoreR = ptext(this, W / 2 + 60, 30, '0', 6, NEON_MAGENTA, 'midtop').setDepth(1);
+    ptext(this, W / 2 - 110, 40, this.vsCpu ? 'TU' : 'G1', 2, TEXT_DIM, 'topright').setDepth(1);
+    ptext(this, W / 2 + 110, 40, this.vsCpu ? `CPU ${['FACILE', 'MEDIO', 'DIFFICILE'][choice]}` : 'G2', 2, TEXT_DIM).setDepth(1);
+    this.txtReady = ptext(this, W / 2, H / 2 + 60, 'PRONTI!', 3, NEON_YELLOW, 'center').setDepth(5);
+    this.g = this.add.graphics().setDepth(2);
+    this.pointers = new Map();   // dito/mouse -> metà campo (multi-touch)
+    this.newGame();
+  }
+
+  newGame() {
+    this.left = new Paddle(PADDLE_X_MARGIN);
+    this.right = new Paddle(W - PADDLE_X_MARGIN);
+    this.ball = { x: W / 2, y: H / 2, vx: 0, vy: 0, speed: BALL_START_SPEED, trail: [] };
+    this.score = [0, 0];
+    this.serveTimer = SERVE_DELAY;
+    this.serveDir = sign();
+    this.finished = false;
+    this.cpu?.newRally();
+  }
+
+  serve(direction) {
+    const b = this.ball;
+    b.x = W / 2;
+    b.y = rand(H * 0.3, H * 0.7);
+    b.speed = BALL_START_SPEED;
+    const angle = rand(-0.45, 0.45);
+    b.vx = direction * b.speed * Math.cos(angle);
+    b.vy = b.speed * Math.sin(angle);
+    b.trail = [];
+  }
+
+  onKey(e) { if (e.code === 'Space' && !e.repeat) this.pause(); }
+
+  // --- touch / mouse: metà sinistra -> G1, metà destra -> G2 (solo in due)
+  pointerSide(p) { return !this.vsCpu && p.x > W / 2 ? 'right' : 'left'; }
+  onPointerDown(p) { this.pointers.set(p.id, this.pointerSide(p)); this[this.pointerSide(p)].target = p.y; }
+  onPointerMove(p) {
+    if (!p.isDown) return;
+    const side = this.pointers.get(p.id) ?? this.pointerSide(p);
+    this[side].target = p.y;
+  }
+  onPointerUp(p) {
+    const side = this.pointers.get(p.id);
+    this.pointers.delete(p.id);
+    if (side && ![...this.pointers.values()].includes(side)) this[side].target = null;
+  }
+
+  tick(dt) {
+    if (this.finished) return;
+    const { left, right, ball } = this;
+    // --- input
+    const step = PADDLE_SPEED * dt;
+    if (this.isDown('KeyW') || (this.vsCpu && this.isDown('ArrowUp'))) left.move(-step);
+    if (this.isDown('KeyS') || (this.vsCpu && this.isDown('ArrowDown'))) left.move(step);
+    if (this.cpu) this.cpu.update(dt, right, ball);
+    else {
+      if (this.isDown('ArrowUp')) right.move(-step);
+      if (this.isDown('ArrowDown')) right.move(step);
     }
-    if (this.bvx > 0 && this.bx + BALL_R >= R_X && this.bx <= R_X + PW && hitsY(this.rY)) {
-      this.bx = R_X - BALL_R;
-      this.bvx = -Math.abs(this.bvx);
-      this.bvy += ((this.by - this.rY) / (PH/2)) * 3;
-      this._clampSpeed();
+    for (const pad of [left, right]) {   // il dito trascina la racchetta (un po' più veloce della tastiera)
+      if (pad.target === null || (pad === right && this.cpu)) continue;
+      const diff = pad.target - pad.y;
+      pad.move(Math.max(-step * 1.8, Math.min(step * 1.8, diff)));
     }
 
-    // Goals
-    if (this.bx < -BALL_R)     { this.scoreR++; this._resetBall(); this._checkWin(); }
-    if (this.bx > W + BALL_R)  { this.scoreL++; this._resetBall(); this._checkWin(); }
+    // --- servizio
+    if (this.serveTimer > 0) {
+      this.serveTimer -= dt;
+      if (this.serveTimer <= 0) { this.serve(this.serveDir); this.cpu?.newRally(); Audio.play('blip'); }
+    }
+
+    // --- fisica della palla
+    if (this.serveTimer <= 0) {
+      ball.trail.push([ball.x, ball.y]);
+      if (ball.trail.length > TRAIL) ball.trail.shift();
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+      if (ball.y - BALL_R < TOP) { ball.y = TOP + BALL_R; ball.vy = Math.abs(ball.vy); Audio.play('wall'); }
+      else if (ball.y + BALL_R > BOTTOM) { ball.y = BOTTOM - BALL_R; ball.vy = -Math.abs(ball.vy); Audio.play('wall'); }
+
+      const brect = { x: Math.round(ball.x - BALL_R), y: Math.round(ball.y - BALL_R), w: BALL_R * 2, h: BALL_R * 2 };
+      for (const [pad, dir] of [[left, 1], [right, -1]]) {
+        const towards = dir === 1 ? ball.vx < 0 : ball.vx > 0;
+        if (!towards || !overlaps(brect, pad.rect)) continue;
+        const offset = Math.max(-1, Math.min(1, (ball.y - pad.y) / (PADDLE_H / 2)));
+        const angle = offset * MAX_BOUNCE_ANGLE;
+        ball.speed = Math.min(BALL_MAX_SPEED, ball.speed * SPEEDUP);
+        ball.vx = dir * ball.speed * Math.cos(angle);
+        ball.vy = ball.speed * Math.sin(angle);
+        ball.x = dir === 1 ? pad.rect.x + PADDLE_W + BALL_R : pad.rect.x - BALL_R;
+        pad.flash = 0.08;
+        this.particles.burst(ball.x, ball.y, [dir === 1 ? NEON_CYAN : NEON_MAGENTA, WHITE], 10,
+          { speed: [80, 260], life: [0.15, 0.4], angle: dir === 1 ? 0 : Math.PI, spread: 2.2 });
+        Audio.play('hit');
+        if (this.cpu && dir === 1) this.cpu.newRally();
+      }
+
+      let scorer = null;
+      if (ball.x < -BALL_R * 2) scorer = 1;
+      else if (ball.x > W + BALL_R * 2) scorer = 0;
+      if (scorer !== null) {
+        this.score[scorer] += 1;
+        Audio.play('score');
+        this.shake.add(0.45);
+        this.particles.burst(W / 2 + (scorer ? 60 : -60), 60, scorer ? NEON_MAGENTA : NEON_CYAN, 30,
+          { speed: [60, 220], life: [0.4, 0.9] });
+        this.serveDir = scorer === 1 ? -1 : 1;   // serve verso chi ha subito il punto
+        Object.assign(ball, { vx: 0, vy: 0, x: W / 2, y: H / 2, trail: [] });
+        this.serveTimer = SERVE_DELAY;
+      }
+    }
+    for (const pad of [left, right]) pad.flash = Math.max(0, pad.flash - dt);
+
+    // --- vittoria
+    if (Math.max(...this.score) >= WIN_SCORE) {
+      this.finished = true;
+      const leftWon = this.score[0] > this.score[1];
+      let title, lines;
+      if (this.vsCpu) {
+        title = leftWon ? 'HAI VINTO!' : 'HAI PERSO!';
+        if (leftWon) this.store.save({ pong_wins: (getBest(this.store, 'pong_wins', 0) || 0) + 1 });
+        lines = [`Punteggio finale: ${this.score[0]} - ${this.score[1]}`,
+          `Vittorie contro la CPU: ${getBest(this.store, 'pong_wins', 0) || 0}`];
+      } else {
+        title = leftWon ? 'VINCE G1!' : 'VINCE G2!';
+        lines = [`Punteggio finale: ${this.score[0]} - ${this.score[1]}`];
+      }
+      this.endScreen(title, lines, { win: leftWon || !this.vsCpu });
+    }
   }
 
-  _draw() {
-    this.scoreL_txt.setText(String(this.scoreL));
-    this.scoreR_txt.setText(String(this.scoreR));
-
-    const g = this.gGame;
+  draw() {
+    const { left, right, ball, g } = this;
     g.clear();
-
-    // Center dashes
-    g.lineStyle(2, 0x505064, 0.7);
-    for (let y = 0; y < H; y += 24) { g.beginPath(); g.moveTo(W/2, y+8); g.lineTo(W/2, y+16); g.strokePath(); }
-
-    // Paddles
-    g.fillStyle(0xf0f0f0);
-    g.fillRect(L_X, this.lY - PH/2, PW, PH);
-    g.fillRect(R_X, this.rY - PH/2, PW, PH);
-
-    // Trail
-    this.gTrail.clear();
-    this.trail.forEach(t => {
-      this.gTrail.fillStyle(0x787878, t.life / 10 * 0.5);
-      this.gTrail.fillCircle(t.x, t.y, BALL_R * 0.7);
+    this.scoreL.setText(String(this.score[0]));
+    this.scoreR.setText(String(this.score[1]));
+    for (const [pad, color] of [[left, NEON_CYAN], [right, NEON_MAGENTA]]) {
+      const r = pad.rect;
+      g.fillStyle(color, 50 / 255);
+      g.fillRoundedRect(r.x - 8, r.y - 8, r.w + 16, r.h + 16, 8);
+      g.fillStyle(pad.flash > 0 ? WHITE : color, 1);
+      g.fillRoundedRect(r.x, r.y, r.w, r.h, 4);
+    }
+    ball.trail.forEach(([tx, ty], i) => {
+      g.fillStyle(fromRgb(120, 220, 255), (150 * (i + 1)) / TRAIL / 255);
+      g.fillCircle(tx, ty, Math.max(2, Math.floor((BALL_R * (i + 4)) / 16)));
     });
-
-    // Ball
-    if (!this.winner) { g.fillStyle(0xf0f0f0); g.fillCircle(this.bx, this.by, BALL_R); }
-  }
-
-  _checkWin() {
-    if (this.scoreL < WIN_SCORE && this.scoreR < WIN_SCORE) return;
-    const leftWins = this.scoreL >= WIN_SCORE;
-    this.winner = leftWins ? 'SINISTRA' : 'DESTRA';
-    let title = `PLAYER ${this.winner} VINCE!`;
-    if (this.mode !== '2P') title = leftWins ? 'HAI VINTO!' : 'VINCE LA CPU!';
-    this.winTxt.setText(title).setVisible(true);
-    this.winSub.setText(`${this.scoreL} - ${this.scoreR}\n\n` + pick(
-      'SPAZIO/INVIO: rivincita   TAB: cambia modalità   ESC: menu',
-      'Riavvia: rivincita   Modalità: cambia avversario',
-    )).setVisible(true);
+    if (this.serveTimer <= 0 || Math.floor(this.serveTimer * 8) % 2 === 0) {
+      g.fillStyle(WHITE, 1);
+      g.fillCircle(ball.x, ball.y, BALL_R);
+    }
+    this.txtReady.setVisible(this.serveTimer > 0);
   }
 }

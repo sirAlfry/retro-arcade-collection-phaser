@@ -1,228 +1,248 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
+/**
+ * Maze Runner — trova l'uscita di un labirinto generato al momento.
+ * Porting di maze_runner.py.
+ *
+ * * Labirinti "perfetti" scavati con una ricerca in profondità (DFS).
+ * * Quattro difficoltà, compresa quella **al buio** in cui vedi solo ciò che
+ *   illumina la tua torcia.
+ * * H = suggerimento: una ricerca in ampiezza (BFS) mostra la via più breve
+ *   per qualche secondo, al prezzo di +10 secondi.
+ * * Movimento fluido, tieni premuto per correre, briciole di pane dove sei
+ *   passato, miglior tempo salvato per ogni difficoltà.
+ */
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import Settings from '../shared/Settings.js';
+import { ptext } from '../shared/PixelText.js';
+import { SYS, pick } from '../shared/SceneKit.js';
+import { getBest, recordBest } from '../core/scores.js';
+import { formatTime, Stopwatch } from '../core/util.js';
+import { DIFFICULTIES, generateMaze, shortestPath } from '../logic/maze.js';
+import {
+  W, H, WHITE, TEXT_DIM, NEON_CYAN, NEON_GREEN, NEON_YELLOW, css, fromRgb, lerpColor,
+} from '../core/palette.js';
 
-const W = 800, H = 600;
+const HUD_H = 44;
+const REPEAT_DELAY = 0.17;
+const REPEAT_RATE = 0.075;
+const HINT_PENALTY = 10;
+const HINT_TIME = 3;
+const LIGHT_R = 120;
+const DARK_ALPHA = 252 / 255;
+const DIRS = {
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+};
 
-function generateMaze(cols, rows) {
-  const grid = Array.from({ length: rows }, () => Array(cols).fill(1));
-  const stack = [];
-  let cx = 0, cy = 0;
-  grid[cy][cx] = 0;
-  stack.push([cx, cy]);
-  while (stack.length) {
-    [cx, cy] = stack[stack.length - 1];
-    const neighbors = [[-2,0],[2,0],[0,-2],[0,2]]
-      .map(([dx, dy]) => [cx+dx, cy+dy])
-      .filter(([nx, ny]) => nx >= 0 && ny >= 0 && nx < cols && ny < rows && grid[ny][nx] === 1);
-    if (neighbors.length) {
-      const [nx, ny] = neighbors[Math.floor(Math.random() * neighbors.length)];
-      grid[(cy+ny)>>1][(cx+nx)>>1] = 0;
-      grid[ny][nx] = 0;
-      stack.push([nx, ny]);
-    } else { stack.pop(); }
+let wallsCounter = 0;
+
+/** Foro della torcia: alpha che cresce dal centro verso il bordo (come _light_mask). */
+function torchCanvas(radius) {
+  const size = radius * 2;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - radius, y + 0.5 - radius);
+      const a = Math.min(DARK_ALPHA, d >= radius ? 1 : (d / radius) ** 2.2);
+      img.data[(y * size + x) * 4 + 3] = Math.round(a * 255);
+    }
   }
-  return grid;
+  ctx.putImageData(img, 0, 0);
+  return c;
 }
 
-const DIFFICULTIES = { easy: [15,11], medium: [21,15], hard: [31,21] };
-const DIFF_LABEL = { easy: 'Facile', medium: 'Media', hard: 'Difficile' };
+export default class MazeRunnerScene extends ArcadeScene {
+  constructor() { super('MazeRunnerScene'); }
 
-export default class MazeRunnerScene extends Phaser.Scene {
-  constructor() { super({ key: 'MazeRunnerScene' }); }
-
-  create() {
-    // Phaser reuses the scene instance: reset per-run flags here
-    this._leaving = false;
-    if (!this.difficulty) this.difficulty = 'easy';   // remembered between visits
-    this._reset();
-    this._buildGraphics();
-    this._setupInput();
-    this.pauseMenu = createPauseMenu(this, {
-      items: [
-        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
-        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
-        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
-      ],
-    });
-    this._updateHUD();
-
-    useTouchLayout(this, {
-      system: [SYS.pause(), SYS.restart(), SYS.menu()],
-      dpad: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', mode: 'repeat', delay: 200, rate: 95 },
-      actions: [
-        { label: '1', sub: 'Facile',    key: 'Digit1' },
-        { label: '2', sub: 'Media',     key: 'Digit2' },
-        { label: '3', sub: 'Difficile', key: 'Digit3' },
-      ],
+  touchLayout() {
+    return {
+      system: [SYS.pause(), SYS.restart()],
+      dpad: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', mode: 'hold' },
+      actions: [{ icon: 'bulb', label: 'Aiuto', key: 'KeyH', big: true }],
       gestures: { swipe: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }, step: 34 },
-    });
-  }
-
-  _reset() {
-    const [cols, rows] = DIFFICULTIES[this.difficulty];
-    this.maze = generateMaze(cols, rows);
-    this.mazeW = cols; this.mazeH = rows;
-    this.cellW = Math.floor((W - 40) / cols);
-    this.cellH = Math.floor((H - 60) / rows);
-    this.offX = (W - this.cellW * cols) / 2;
-    this.offY = (H - 40 - this.cellH * rows) / 2 + 40;
-    this.px = 0; this.py = 0;
-    this.goal = [cols - 1, rows - 1];
-    // Make sure goal is accessible
-    this.maze[rows-1][cols-1] = 0;
-    if (cols > 2) this.maze[rows-1][cols-2] = 0;
-    if (rows > 2) this.maze[rows-2][cols-1] = 0;
-    this.moves = 0;
-    this.elapsedMs = 0;        // counts only while actually playing (not in pause)
-    this.started = false;      // the clock starts with the first move
-    this.breadcrumbs = new Set();
-    this.breadcrumbs.add(`${this.px},${this.py}`);
-    this.ended = false;
-    this.paused = false;
-  }
-
-  _buildGraphics() {
-    this.gMaze   = this.add.graphics().setDepth(1);
-    this.gPlayer = this.add.graphics().setDepth(3);
-    this.hudTxt  = this.add.text(10, 12, '', { fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4' }).setDepth(10);
-    this.hintTxt = this.add.text(W - 10, 12, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
-    }).setOrigin(1, 0).setDepth(10);
-    bindHint(this, this.hintTxt, 'ESC/P: pausa  M: menu  1/2/3: difficoltà', 'Croce o swipe per muoverti');
-
-    this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 24, '', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-
-    this._drawMaze();
-    this._drawPlayer();
-  }
-
-  _drawMaze() {
-    const g = this.gMaze;
-    g.clear();
-    // Background
-    g.fillStyle(0x0a0a18); g.fillRect(0, 0, W, H);
-
-    for (let row = 0; row < this.mazeH; row++) {
-      for (let col = 0; col < this.mazeW; col++) {
-        const cx = this.offX + col * this.cellW;
-        const cy = this.offY + row * this.cellH;
-        if (this.maze[row][col] === 1) {
-          g.fillStyle(0x1e2d5a); g.fillRect(cx, cy, this.cellW, this.cellH);
-        } else {
-          // Breadcrumb
-          if (this.breadcrumbs.has(`${col},${row}`)) {
-            g.fillStyle(0x1a3a1a); g.fillRect(cx + 1, cy + 1, this.cellW - 2, this.cellH - 2);
-          }
-        }
-      }
-    }
-    // Goal
-    const [gx, gy] = this.goal;
-    const gcx = this.offX + gx * this.cellW + 2;
-    const gcy = this.offY + gy * this.cellH + 2;
-    g.fillStyle(0xf0dc46); g.fillRect(gcx, gcy, this.cellW - 4, this.cellH - 4);
-  }
-
-  _drawPlayer() {
-    const g = this.gPlayer;
-    g.clear();
-    const cx = this.offX + this.px * this.cellW + this.cellW / 2;
-    const cy = this.offY + this.py * this.cellH + this.cellH / 2;
-    const r  = Math.min(this.cellW, this.cellH) / 2 - 2;
-    g.fillStyle(0x3cc8ff); g.fillCircle(cx, cy, r);
-    g.lineStyle(2, 0x0064a0, 1); g.strokeCircle(cx, cy, r);
-  }
-
-  _setupInput() {
-    const kb = this.input.keyboard;
-    kb.addCapture('UP,DOWN,LEFT,RIGHT');
-    const move = (dx, dy) => {
-      if (this.paused || this.ended) return;
-      const nx = this.px + dx, ny = this.py + dy;
-      if (nx < 0 || ny < 0 || nx >= this.mazeW || ny >= this.mazeH) return;
-      if (this.maze[ny][nx] === 1) return;
-      this.px = nx; this.py = ny;
-      this.moves++;
-      this.started = true;
-      this.breadcrumbs.add(`${nx},${ny}`);
-      this._drawMaze(); this._drawPlayer();
-      this._updateHUD();
-      if (nx === this.goal[0] && ny === this.goal[1]) this._win();
     };
-    kb.on('keydown-LEFT',  () => move(-1, 0));
-    kb.on('keydown-RIGHT', () => move(1, 0));
-    kb.on('keydown-UP',    () => move(0, -1));
-    kb.on('keydown-DOWN',  () => move(0, 1));
-    kb.on('keydown-A',     () => move(-1, 0));
-    kb.on('keydown-D',     () => move(1, 0));
-    kb.on('keydown-W',     () => move(0, -1));
-    kb.on('keydown-S',     () => move(0, 1));
-    const setDiff = (d) => { this.difficulty = d; this._restart(); };
-    kb.on('keydown-ONE',   () => setDiff('easy'));
-    kb.on('keydown-TWO',   () => setDiff('medium'));
-    kb.on('keydown-THREE', () => setDiff('hard'));
-    kb.on('keydown-NUMPAD_ONE',   () => setDiff('easy'));
-    kb.on('keydown-NUMPAD_TWO',   () => setDiff('medium'));
-    kb.on('keydown-NUMPAD_THREE', () => setDiff('hard'));
-    kb.on('keydown-R',     () => this._restart());
-    kb.on('keydown-M',     () => this._returnToMenu());
-    onPauseKeys(this, (e) => {
-      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
-      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
-      this._setPaused(!this.paused);
+  }
+
+  async setup() {
+    const choice = await this.selectMenu('MAZE RUNNER', DIFFICULTIES.map((d) => d.label),
+      ['Scegli la dimensione del labirinto'], 1);
+    if (choice === null) return;
+    this.diff = DIFFICULTIES[choice];
+    this.recordKey = `maze_time_${this.diff.key}`;
+    if (!this.textures.exists('__maze_torch')) this.textures.addCanvas('__maze_torch', torchCanvas(LIGHT_R));
+
+    this.wallsImg = this.add.image(0, 0, '__DEFAULT').setOrigin(0, 0).setDepth(0);
+    this.gFloor = this.add.graphics().setDepth(1);
+    this.gDark = this.add.graphics().setDepth(5);
+    this.torch = this.add.image(0, 0, '__maze_torch').setDepth(5).setVisible(this.diff.dark);
+    this.gTop = this.add.graphics().setDepth(6);
+    this.gHudBg = this.add.graphics().setDepth(9);
+    this.txtTime = ptext(this, 14, HUD_H / 2, '', 2, NEON_CYAN, 'midleft').setDepth(10);
+    this.txtMoves = ptext(this, 230, HUD_H / 2, '', 2, NEON_GREEN, 'midleft').setDepth(10);
+    this.txtBest = ptext(this, 400, HUD_H / 2, '', 2, NEON_YELLOW, 'midleft').setDepth(10);
+    this.txtHelp = ptext(this, W - 14, HUD_H / 2, '', 2, TEXT_DIM, 'midright').setDepth(10);
+    this.txtGoal = ptext(this, W / 2, H - 14, "RAGGIUNGI L'USCITA VERDE!", 2, WHITE, 'center').setDepth(10);
+    this.newGame();
+  }
+
+  newGame() {
+    const grid = generateMaze(this.diff.cols, this.diff.rows);
+    const rows = grid.length, cols = grid[0].length;
+    const cell = Math.min(Math.floor((W - 24) / cols), Math.floor((H - HUD_H - 16) / rows));
+    Object.assign(this, {
+      grid, rows, cols, cell,
+      ox: Math.floor((W - cols * cell) / 2),
+      oy: HUD_H + Math.floor((H - HUD_H - rows * cell) / 2),
+      goal: [cols - 1, rows - 1], pos: [0, 0], visX: 0, visY: 0, moves: 0, hints: 0,
+      hintPath: [], hintTimer: 0, visited: new Set(['0,0']), timer: new Stopwatch(), repeat: 0, won: 0,
     });
+    this.timer.running = false;
+    this.bestTime = getBest(this.store, this.recordKey);
+    this.renderWalls();
   }
 
-  _setPaused(on) {
-    this.paused = on;
-    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
+  /** Muri disegnati una volta in una texture (come la Surface in Python). */
+  renderWalls() {
+    const c = this.cell;
+    const canvas = document.createElement('canvas');
+    canvas.width = this.cols * c; canvas.height = this.rows * c;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = css(fromRgb(10, 10, 26));
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    this.grid.forEach((row, y) => row.forEach((v, x) => {
+      if (!v) return;
+      ctx.fillStyle = css(fromRgb(40, 90, 210)); ctx.fillRect(x * c, y * c, c, c);
+      ctx.fillStyle = css(fromRgb(90, 150, 255)); ctx.fillRect(x * c, y * c, c, Math.max(2, Math.floor(c / 6)));
+    }));
+    ctx.strokeStyle = css(NEON_CYAN);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+    const old = this.wallsKey;
+    this.wallsKey = `__maze_walls_${++wallsCounter}`;
+    this.textures.addCanvas(this.wallsKey, canvas);
+    this.wallsImg.setTexture(this.wallsKey).setPosition(this.ox, this.oy);
+    if (old && this.textures.exists(old)) this.textures.remove(old);
   }
 
-  autoPause() {
-    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
+  center([x, y]) { return [this.ox + x * this.cell + this.cell / 2, this.oy + y * this.cell + this.cell / 2]; }
+
+  tryMove(dx, dy) {
+    const x = this.pos[0] + dx, y = this.pos[1] + dy;
+    if (x < 0 || x >= this.cols || y < 0 || y >= this.rows || this.grid[y][x] !== 0) return false;
+    this.pos = [x, y];
+    this.moves += 1;
+    this.visited.add(`${x},${y}`);
+    this.timer.running = true;
+    Audio.play('move', 0.25);
+    return true;
   }
 
-  _updateHUD() {
-    const secs = Math.floor(this.elapsedMs / 1000);
-    this.hudTxt.setText(`Mosse: ${this.moves}  |  Tempo: ${secs}s  |  ${DIFF_LABEL[this.difficulty]}`);
-  }
-
-  _win() {
-    this.ended = true;
-    const elapsed = Math.floor(this.elapsedMs / 1000);
-    this.endTxt.setText('🎉 USCITA TROVATA!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
-      pick('R: rigioca   1/2/3: difficoltà   M/ESC: menu', 'Riavvia, scegli 1/2/3 o torna al Menu')).setVisible(true);
-  }
-
-  _restart() {
-    this._reset();
-    this.pauseMenu?.hide();
-    this._drawMaze();
-    this._drawPlayer();
-    this.endTxt.setVisible(false);
-    this.endSub.setVisible(false);
-    this._updateHUD();
-  }
-
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
-  }
-
-  update(time, delta) {
-    if (this.started && !this.paused && !this.ended) {
-      this.elapsedMs += delta;
-      this._updateHUD();          // setText is a no-op when the text did not change
+  onKey(e) {
+    if (this.won) return;
+    const d = DIRS[e.code];
+    if (d && !e.repeat) { this.tryMove(...d); this.repeat = REPEAT_DELAY; }
+    else if (e.code === 'KeyH' && !e.repeat) {
+      this.hintPath = shortestPath(this.grid, this.pos, this.goal);
+      this.hintTimer = HINT_TIME;
+      this.hints += 1;
+      this.timer.elapsed += HINT_PENALTY;
+      Audio.play('powerup');
+      Settings.notify(`+${HINT_PENALTY} SECONDI`);
     }
+  }
+
+  tick(dt) {
+    if (this.won > 0) {
+      this.won -= dt;
+      if (this.won <= 0) this.finish();
+      return;
+    }
+    // tieni premuta una freccia per correre
+    const held = Object.entries(DIRS).filter(([code]) => this.held.has(code)).map(([, d]) => d);
+    if (held.length) {
+      this.repeat -= dt;
+      if (this.repeat <= 0) { this.repeat += REPEAT_RATE; this.tryMove(...held[0]); }
+    }
+    // movimento visivo fluido verso la cella logica
+    const follow = Math.min(1, dt * 22);
+    this.visX += (this.pos[0] - this.visX) * follow;
+    this.visY += (this.pos[1] - this.visY) * follow;
+    this.timer.update(dt);
+    this.hintTimer = Math.max(0, this.hintTimer - dt);
+    if (this.pos[0] === this.goal[0] && this.pos[1] === this.goal[1]) {
+      this.timer.stop();
+      const [gx, gy] = this.center(this.goal);
+      this.particles.burst(gx, gy, [NEON_GREEN, NEON_YELLOW, WHITE], 60, { speed: [80, 320], life: [0.5, 1.2] });
+      this.won = 0.7;
+    }
+  }
+
+  finish() {
+    const elapsed = Math.round(this.timer.elapsed * 10) / 10;
+    const newRecord = recordBest(this.store, this.recordKey, elapsed, true);
+    const best = getBest(this.store, this.recordKey, elapsed);
+    this.endScreen('USCITA TROVATA!', [
+      `Tempo: ${formatTime(elapsed)}   Mosse: ${this.moves}   Aiuti: ${this.hints}`,
+      `Record (${this.diff.label.split(' ')[0].toLowerCase()}): ${formatTime(best)}`,
+    ], { newRecord, win: true });
+  }
+
+  draw() {
+    const t = this.t, c = this.cell;
+    const g = this.gFloor;
+    g.clear();
+    g.fillStyle(fromRgb(90, 80, 150), 1);
+    for (const key of this.visited) {
+      const [vx, vy] = key.split(',').map(Number);
+      const [px, py] = this.center([vx, vy]);
+      g.fillRect(Math.floor(px) - 1, Math.floor(py) - 1, 3, 3);
+    }
+    const [gx, gy] = this.center(this.goal);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+    g.fillStyle(lerpColor(fromRgb(20, 120, 60), NEON_GREEN, pulse), 1);
+    g.fillRoundedRect(gx - c / 2 + 1, gy - c / 2 + 1, c - 2, c - 2, Math.min(3, c / 4));
+
+    const px = Math.round(this.ox + this.visX * c + c / 2);
+    const py = Math.round(this.oy + this.visY * c + c / 2);
+    // buio: tutto nero tranne il cerchio della torcia
+    const d = this.gDark;
+    d.clear();
+    if (this.diff.dark) {
+      const x0 = px - LIGHT_R, y0 = py - LIGHT_R, s = LIGHT_R * 2;
+      d.fillStyle(0x000000, DARK_ALPHA);
+      d.fillRect(0, 0, W, Math.max(0, y0));
+      d.fillRect(0, y0 + s, W, Math.max(0, H - (y0 + s)));
+      d.fillRect(0, y0, Math.max(0, x0), s);
+      d.fillRect(x0 + s, y0, Math.max(0, W - (x0 + s)), s);
+      this.torch.setPosition(px, py);
+    }
+    const top = this.gTop;
+    top.clear();
+    if (this.diff.dark) {   // faro sull'uscita, visibile anche al buio
+      top.fillStyle(NEON_GREEN, (80 + 80 * pulse) / 255);
+      top.fillCircle(gx, gy, c);
+    }
+    if (this.hintTimer > 0) {   // disegnato sopra il buio: l'aiuto funziona anche lì
+      top.fillStyle(NEON_YELLOW, 1);
+      this.hintPath.forEach((cell, i) => {
+        if ((i + Math.floor(t * 12)) % 3 !== 0) return;
+        const [hx, hy] = this.center(cell);
+        top.fillCircle(hx, hy, Math.max(2, Math.floor(c / 5)));
+      });
+    }
+    top.fillStyle(NEON_YELLOW, 1); top.fillCircle(px, py, Math.max(3, Math.floor(c / 2) - 2));
+    top.fillStyle(WHITE, 1); top.fillCircle(px - 2, py - 2, Math.max(1, Math.floor(c / 7)));
+    // HUD (fondo pieno: resta leggibile anche al buio)
+    const hb = this.gHudBg;
+    hb.clear();
+    if (this.diff.dark) { hb.fillStyle(0x000000, 1); hb.fillRect(0, 0, W, HUD_H); }
+    this.txtTime.setText(`TEMPO ${formatTime(this.timer.elapsed)}`);
+    this.txtMoves.setText(`MOSSE ${this.moves}`);
+    this.txtBest.setText(`RECORD ${this.bestTime ? formatTime(this.bestTime) : '--:--'}`);
+    this.txtHelp.setText(pick('H AIUTO', 'AIUTO: +10 S'));
+    this.txtGoal.setVisible(!this.timer.running && this.moves === 0);
   }
 }

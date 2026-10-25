@@ -4,7 +4,7 @@
  * recente (niente file vecchi dopo un aggiornamento); senza rete si usa la cache.
  * Viene registrato da src/main.js solo su HTTPS (es. GitHub Pages), mai su localhost.
  */
-const CACHE = 'retro-arcade-v3';
+const CACHE = 'retro-arcade-v4';   // cambia a ogni versione: i vecchi file vengono eliminati
 
 const CORE = [
   './',
@@ -15,19 +15,40 @@ const CORE = [
   './assets/icons/favicon-32.png',
   './src/main.js',
   './src/lib/phaser.esm.min.js',
-  './src/ui/VirtualPad.js',
-  './src/ui/virtual-pad.css',
-  './src/shared/SceneKit.js',
-  './src/scenes/LauncherScene.js',
-  './src/scenes/SnakeScene.js',
-  './src/scenes/TetrisScene.js',
-  './src/scenes/PongScene.js',
+  './src/core/palette.js',
+  './src/core/pixelFont.js',
+  './src/core/scores.js',
+  './src/core/sfx.js',
+  './src/core/util.js',
+  './src/logic/arcade.js',
+  './src/logic/gameAI.js',
+  './src/logic/maze.js',
+  './src/logic/memory.js',
+  './src/logic/puzzle15.js',
+  './src/logic/snake.js',
+  './src/logic/tetris.js',
   './src/scenes/BreakoutScene.js',
-  './src/scenes/SpaceInvadersScene.js',
+  './src/scenes/LauncherScene.js',
   './src/scenes/MazeRunnerScene.js',
   './src/scenes/MemoryGameScene.js',
+  './src/scenes/OverlayScene.js',
+  './src/scenes/PongScene.js',
   './src/scenes/Puzzle15Scene.js',
+  './src/scenes/SnakeScene.js',
+  './src/scenes/SpaceInvadersScene.js',
+  './src/scenes/TetrisScene.js',
   './src/scenes/TicTacToeScene.js',
+  './src/shared/ArcadeScene.js',
+  './src/shared/Audio.js',
+  './src/shared/Draw.js',
+  './src/shared/Fx.js',
+  './src/shared/Menu.js',
+  './src/shared/PixelText.js',
+  './src/shared/SceneKit.js',
+  './src/shared/Settings.js',
+  './src/shared/catalog.js',
+  './src/ui/VirtualPad.js',
+  './src/ui/virtual-pad.css',
 ];
 
 self.addEventListener('install', (event) => {

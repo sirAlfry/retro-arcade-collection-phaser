@@ -1,15 +1,16 @@
 # 🕹️ Retro Arcade Collection — Phaser 4
 
-> Una raccolta di 9 minigiochi arcade classici, porting della versione Python/Pygame, realizzati con **Phaser 4.1.0** (WebGL con fallback Canvas, ES Modules), con launcher unificato in stile retro CRT. Giocabile da **PC, tablet e smartphone**.
+> Nove minigiochi arcade classici in **JavaScript + Phaser 4**, con un launcher synthwave, audio chiptune sintetizzato in tempo reale e zero file di risorse obbligatori. È l'edizione web della [versione Python/Pygame](https://github.com/sirAlfry/retro-arcade-collection), allineata alla sua **v3.0.0**, e si gioca da **PC, tablet e smartphone**.
+
+<p align="center">
+  <img src="assets/retro_arcade_collection.png" alt="Retro Arcade Collection - 9 minigiochi arcade" width="800"/>
+</p>
 
 ![JavaScript](https://img.shields.io/badge/JavaScript-ES2022-F7DF1E?style=flat&logo=javascript&logoColor=black)
 ![Phaser](https://img.shields.io/badge/Phaser-4.1.0-8b5cf6?style=flat&logo=phaser&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-node%3Atest%20%2B%20Playwright-0A9EDC?style=flat&logo=nodedotjs&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Platform](https://img.shields.io/badge/platform-Desktop%20%7C%20Tablet%20%7C%20Smartphone-lightgrey)
-
-<p align="center">
-  <img src="assets/retro_arcade_collection.png" alt="Retro Arcade Collection Preview" width="800"/>
-</p>
 
 <p align="center">
   <a href="https://siralfry.github.io/retro-arcade-collection-phaser/">
@@ -21,34 +22,50 @@
 
 ## ✨ Highlights
 
-- 🎮 **9 giochi classici** in un unico launcher con estetica retro (scanline CRT, palette neon, vignettatura)
-- 📱 **Multi-dispositivo**: tastiera e mouse su PC, **gamepad virtuale + gesti touch** su smartphone e tablet, layout che si adatta a orientamento verticale e orizzontale
-- 📲 **Installabile come app** (PWA): icona nella home, schermo intero e gioco **offline** (sulla versione pubblicata via HTTPS)
-- 🧠 **AI Minimax** integrata nel Tic Tac Toe con 3 modalità di gioco
-- 🎨 **Architettura pulita**: ogni gioco è una `Phaser.Scene` indipendente, zero bundler
-- 💾 **Persistenza degli high score** su `localStorage`
-- 🌐 **Zero installazione**: basta un server HTTP statico e un browser moderno
+- 🎮 **9 giochi classici** in un unico launcher: griglia prospettica animata, stelle, glow al neon, filtro CRT
+- 🔤 **Font bitmap 5×7 fatto a mano**: titoli in vero pixel-art, nitidi a ogni scala, nessun file font da scaricare
+- 🔊 **Audio chiptune sintetizzato al volo** con la Web Audio API (onde quadre, triangolari e rumore, come i chip anni '80): nessun file audio
+- 🧠 **Motore AI** con Minimax + tabella di trasposizione e Alpha-Beta: al Tris la CPU "Impossibile" è dimostrata imbattibile da un test esaustivo
+- 💾 **Record e impostazioni persistenti** nel browser, con recupero automatico dei salvataggi danneggiati (e i record della v1.x importati da soli)
+- 📱 **Multi-dispositivo**: tastiera e mouse su PC, **gamepad virtuale + gesti touch** su smartphone e tablet, layout verticale e orizzontale, **multi-touch** (Pong in due sullo stesso tablet)
+- 📲 **Installabile come app** (PWA): icona nella home, schermo intero e gioco **offline**
+- 🖥️ **Schermo intero** (F11) e **screenshot PNG** (F9), pausa automatica quando cambi scheda
+- ✅ **73 test automatici** sulla logica (Node, niente browser) + **smoke test** che gioca davvero tutti i giochi in Chromium, lint con ESLint
+- 🌐 **Zero installazione per giocare**: basta un server HTTP statico e un browser moderno, nessun bundler
+
+## 🖼️ Screenshot
+
+![I nove giochi](docs/screenshots/gallery.png)
+
+| Launcher | Menu di pausa |
+|---|---|
+| ![Launcher](docs/screenshots/launcher.png) | ![Pausa](docs/screenshots/pause_menu.png) |
+
+| Smartphone in orizzontale (gamepad virtuale) | In verticale |
+|---|---|
+| ![Smartphone orizzontale](docs/screenshots/mobile.png) | <img src="docs/screenshots/mobile_portrait.png" alt="Smartphone verticale" width="220"/> |
 
 ## 🎮 Giochi inclusi
 
 | Gioco | Caratteristiche principali |
 |-------|---------------------------|
-| **Snake** | Effetti particellari, gradiente colore sul corpo, frutto bonus a tempo |
-| **Tetris** | Hold piece, ghost piece, preview, sistema di livelli, line clear animation, wall kick |
-| **Pong** | 3 modalità (2 giocatori, vs CPU facile, vs CPU difficile), effetto scia, multi-touch |
-| **Breakout** | Mattoni a resistenza multipla, vite, accelerazione progressiva, lancio della palla |
-| **Space Invaders** | Nemici che sparano, ondate progressive, sistema vite |
-| **Maze Runner** | Labirinti generati con DFS, 3 difficoltà, breadcrumb del percorso |
-| **Memory Game** | Coppie 4×4, blocco input temporizzato, contatore mosse |
-| **Puzzle 15** | Solo configurazioni risolvibili, indicatore correttezza tessere, timer |
-| **Tic Tac Toe** | AI Minimax, 3 modalità (1P casuale / 2P / AI imbattibile), score tracking |
+| **Tic Tac Toe** | VS CPU (Facile / Medio / Impossibile) o 2 giocatori, chi inizia si alterna, segni al neon animati, linea vincente animata |
+| **Snake** | Input bufferizzato (curve rapide), frutto bonus a tempo con barra, particelle, velocità crescente |
+| **Tetris** | Rotazione **SRS** con wall kick, **7-bag**, lock delay, hold, ghost piece, 3 pezzi in anteprima, auto-shift (DAS/ARR) |
+| **Pong** | CPU che **prevede i rimbalzi** con 3 livelli, palla che accelera, angolo di rimbalzo controllabile, countdown al servizio |
+| **Breakout** | 5 livelli (poi ciclici e più veloci), mattoni da 1-3 colpi, collisioni sub-step, power-up: paddle largo, multi-palla, rallentatore, vita |
+| **Space Invaders** | 3 tipi di alieni animati, marcia che accelera col classico basso a 4 note, scudi che si sgretolano, UFO bonus |
+| **Maze Runner** | Labirinti perfetti generati con DFS, 4 difficoltà incluso **"al buio"** con torcia, suggerimento **BFS** (+10 s) |
+| **Memory Game** | 3 griglie (4×3, 6×3, 6×4), 12 icone pixel-art, vero flip 3D, combo, giocabile anche da tastiera |
+| **Puzzle 15** | Sempre risolvibile (test di parità corretto), scorrimento di intere file con un clic, tessere al posto giusto evidenziate |
 
 ## 🚀 Avvio rapido
 
 ### Requisiti
 
-- **Node.js** (qualsiasi versione recente) — solo per il server di sviluppo
-- Oppure qualsiasi server HTTP statico (Live Server in VS Code, Python, ecc.)
+- Un browser moderno (Chrome, Edge, Firefox, Safari)
+- [Node.js](https://nodejs.org/) **18** o superiore — solo per il server di sviluppo e i test
+- In alternativa a Node: qualsiasi server HTTP statico (Python, Live Server di VS Code…)
 
 ### Setup
 
@@ -57,7 +74,7 @@
 git clone https://github.com/sirAlfry/retro-arcade-collection-phaser.git
 cd retro-arcade-collection-phaser
 
-# Installa il server di sviluppo
+# Installa gli strumenti di sviluppo (server, lint, test nel browser)
 npm install
 
 # Avvia
@@ -66,15 +83,16 @@ npm run dev
 
 Apri **http://localhost:3000** nel browser.
 
-> ⚠️ **Il gioco usa ES Modules** e non funziona aprendo `index.html` direttamente dal filesystem (`file://`): in quel caso la pagina mostra un avviso con le istruzioni. Serve un server HTTP.
+> ⚠️ **Il gioco usa gli ES Modules** e non funziona aprendo `index.html` con un doppio clic (`file://`): in quel caso la pagina mostra un avviso con le istruzioni. Serve un server HTTP.
+> Perché? I browser, per sicurezza, non caricano moduli JavaScript da file locali. Approfondimento: <https://developer.mozilla.org/docs/Web/JavaScript/Guide/Modules>
 
 ### Alternative senza Node
 
 ```bash
-# Python 3
+# Python 3 (lo hai già se usi la versione Python del progetto)
 python -m http.server 3000
 
-# oppure con VS Code: installa "Live Server" e clicca "Go Live"
+# oppure con VS Code: installa l'estensione "Live Server" e clicca "Go Live"
 ```
 
 ## 📱 Giocare da smartphone e tablet
@@ -108,7 +126,7 @@ Per approfondire: <https://web.dev/learn/pwa>
 | Telefono in verticale | Gioco in alto, controlli sotto (zona dei pollici) |
 | Tablet | Come sopra, con controlli più grandi; il multi-touch permette di giocare a **Pong in due sullo stesso tablet** |
 
-Il gamepad virtuale si mostra **da solo** quando tocchi lo schermo e si nasconde quando usi una **tastiera fisica** (es. iPad con tastiera). Puoi anche mostrarlo/nasconderlo a mano con l'icona 🎮: la scelta viene ricordata.
+Il gamepad virtuale si mostra **da solo** quando tocchi lo schermo e si nasconde quando usi una **tastiera fisica** (es. iPad con tastiera). Puoi anche mostrarlo/nasconderlo a mano con l'icona 🎮: la scelta viene ricordata. Nei menu (pausa, fine partita, scelta della modalità) le voci si **toccano direttamente**.
 
 ## 🎯 Controlli
 
@@ -116,101 +134,196 @@ Il gamepad virtuale si mostra **da solo** quando tocchi lo schermo e si nasconde
 
 | Tastiera / Mouse | Touch | Azione |
 |------------------|-------|--------|
-| ⬆️ ⬇️ ⬅️ ➡️ / passaggio del mouse | — | Seleziona il gioco |
-| `Invio` / `Spazio` / Click | Tocca la tessera | Avvia il gioco |
-| `C` | Pulsante ⓘ *Crediti* | Mostra i crediti (chiudi con `ESC`, `C` o un tocco) |
+| ⬆️ ⬇️ ⬅️ ➡️ / WASD / mouse | — | Scegli il gioco |
+| `Invio` / `Spazio` / clic | Tocca la tessera | Avvia il gioco selezionato |
+| `1` … `9` | — | Avvia direttamente il gioco numero N |
+| `C` | Pulsante *Crediti* | Crediti (chiudi con `ESC`, `C` o un tocco) |
+| `M` | Pulsante *Audio* | Audio on/off |
+| `V` | Pulsante *CRT* | Filtro CRT on/off |
 
-### Nei giochi
+### Ovunque
+
+| Tasto | Azione |
+|-------|--------|
+| `F11` (o `Alt+Invio`) | Schermo intero on/off |
+| `F9` | Screenshot: il browser scarica un PNG (`F12` nei browser apre gli Strumenti per sviluppatori) |
+| `ESC` / `P` (in gioco) | Menu di pausa: Riprendi · Ricomincia · Audio · Filtro CRT · Torna al menu (scorciatoie `R` `M`) |
+| `R` (in gioco) | Ricomincia subito la partita |
+
+<details>
+<summary><b>Controlli di ogni gioco</b></summary>
 
 | Gioco | Tastiera / Mouse | Touch |
 |-------|------------------|-------|
-| **Snake** | Frecce / WASD | Croce direzionale o **swipe** |
-| **Tetris** | `←→` muovi, `↑` ruota, `↓` scendi, `Spazio` drop, `C` hold | **Trascina** per muovere, **tocca** per ruotare, **swipe veloce giù** per il drop, pulsanti *Ruota / Drop / HOLD* |
-| **Pong** | `W/S` P1, `↑↓` P2, `TAB` modalità, `Spazio` pausa/rivincita | **Trascina** sulla metà sinistra (P1) o destra (P2) |
-| **Breakout** | Mouse o `←→`/`A-D`, `Spazio`/click per lanciare | **Trascina** la racchetta, **tocca** per lanciare |
-| **Space Invaders** | `←→`/`A-D`, `Spazio` spara (tieni premuto = fuoco automatico) | **Trascina** per muovere, **tieni premuto** per sparare |
-| **Maze Runner** | Frecce / WASD, `1/2/3` difficoltà | Croce direzionale (tenendo premuto si continua) o **swipe** |
-| **Memory Game** | Click | Tocca le carte |
-| **Puzzle 15** | Click o frecce (spostano una tessera nel vuoto) | Tocca la tessera |
-| **Tic Tac Toe** | Click o tasti `1-9` (tastierino numerico con layout fisico), `T` modalità | Tocca la casella, pulsante *Modalità* |
+| Tic Tac Toe | Clic o frecce + `Invio` · `TAB` VS CPU / 2 giocatori · `1` `2` `3` difficoltà CPU | Tocca la casella · pulsanti *Modalità* e *CPU* |
+| Snake | Frecce o WASD | Croce direzionale o **swipe** |
+| Tetris | `←` `→` muovi · `↓` soft drop · `Spazio` hard drop · `↑`/`X` ruota · `Z` ruota indietro · `C`/`Shift` hold | **Trascina** per muovere, **tocca** per ruotare, **swipe veloce giù** per il drop, pulsanti *Ruota / Drop / HOLD* |
+| Pong | Giocatore 1: `W` `S` (in 1P anche le frecce) · Giocatore 2: `↑` `↓` · `Spazio` pausa | **Trascina** sulla metà sinistra (G1) o destra (G2) |
+| Breakout | Mouse o frecce / `A` `D` · `Spazio` o clic per lanciare la palla | **Trascina** la racchetta, **tocca** per lanciare |
+| Space Invaders | Frecce o `A` `D` · `Spazio` spara (tieni premuto = fuoco continuo, max 2 colpi in volo) | **Trascina** per muovere, **tieni premuto** per sparare |
+| Maze Runner | Frecce o WASD (tieni premuto per correre) · `H` suggerimento | Croce (tieni premuto per correre) o **swipe** · pulsante *Aiuto* |
+| Memory Game | Clic, oppure frecce + `Invio` | Tocca le carte |
+| Puzzle 15 | Clic su una tessera nella riga/colonna del buco · frecce · `R` rimescola | Tocca la tessera |
 
-Comandi comuni: `ESC` o `P` pausa (in Pong `Spazio` o `P`), `R` ricomincia, `M` menu. Nella schermata di **game over** `ESC` riporta al menu. Il **menu di pausa ha pulsanti cliccabili/toccabili**, e il gioco va **in pausa da solo** quando cambi scheda o blocchi il telefono.
+</details>
 
 > ⌨️ **ESC a schermo intero**: i browser usano `ESC` per uscire dallo schermo intero.
 > - **Chrome / Edge**: grazie alla [Keyboard Lock API](https://developer.mozilla.org/docs/Web/API/Keyboard_API) `ESC` arriva al gioco (pausa); per uscire dallo schermo intero **tieni premuto `ESC`** (o usa il pulsante ⛶).
 > - **Firefox / Safari**: `ESC` chiude lo schermo intero e il gioco **va in pausa da solo**.
 > - In ogni caso `P` funziona sempre come tasto pausa alternativo.
 
+## 💾 Record e impostazioni
+
+I record (punteggi, tempi migliori, mosse minime, vittorie a Tris e a Pong) e le impostazioni (audio, filtro CRT, ultimo gioco scelto, ultima modalità scelta in ogni gioco) sono salvati nel **`localStorage`** del browser, sotto la chiave **`retro_arcade`**, con lo stesso formato del `scores.json` della versione Python:
+
+```json
+{ "version": 1,
+  "scores":   { "snake": 120, "tetris": 4200, "maze_time_medium": 75.3 },
+  "settings": { "sound": true, "crt": true, "last_game": 4 } }
+```
+
+- I record della **versione 1.x** (chiave `retro_scores`) vengono **importati automaticamente** al primo avvio.
+- Se il salvataggio risulta danneggiato viene spostato in `retro_arcade.corrupt` e il gioco riparte da zero senza bloccarsi.
+- In navigazione privata o con lo storage bloccato si gioca lo stesso (i record durano fino alla chiusura della scheda).
+- Ogni browser e ogni dispositivo ha i suoi record (il `localStorage` non si sincronizza).
+
+**Per azzerare i record**: Strumenti per sviluppatori (`F12`) → **Application** (Chrome/Edge) o **Archiviazione** (Firefox) → *Local Storage* → elimina `retro_arcade`. Oppure, dalla console: `localStorage.removeItem('retro_arcade')`.
+Approfondimento: <https://developer.mozilla.org/docs/Web/API/Window/localStorage>
+
 ## 🏗️ Architettura
 
 ```
 retro-arcade-collection-phaser/
-├── index.html                        # Entry point: layout responsive + gamepad virtuale
-├── manifest.json                     # PWA: nome, icone, schermo intero
-├── sw.js                             # Service worker (offline, solo su HTTPS)
-├── assets/
-│   └── icons/                        # Icone app / favicon
+├── index.html                  # Entry point: layout responsive + gamepad virtuale
+├── manifest.json               # PWA: nome, icone, schermo intero
+├── sw.js                       # Service worker (offline, solo su HTTPS)
 ├── src/
-│   ├── main.js                       # Phaser.Game config + lista scene
-│   ├── lib/phaser.esm.min.js         # Phaser 4.1.0 (copia locale, nessun CDN)
+│   ├── main.js                 # Configurazione di Phaser + elenco delle scene
+│   ├── lib/phaser.esm.min.js   # Phaser 4.1.0 (copia locale, nessun CDN)
+│   ├── core/                   # Moduli "puri" (niente Phaser): testabili con Node
+│   │   ├── palette.js          #   palette neon e costanti dello schermo
+│   │   ├── pixelFont.js        #   font bitmap 5x7
+│   │   ├── sfx.js              #   ricette e sintetizzatore chiptune
+│   │   ├── scores.js           #   record + impostazioni su localStorage
+│   │   └── util.js             #   tempo, generatore casuale con seme, cronometro
+│   ├── logic/                  # Regole dei giochi, senza grafica (testate)
+│   │   ├── gameAI.js           #   Random / Heuristic / Minimax / Alpha-Beta + stato del Tris
+│   │   ├── tetris.js  snake.js  puzzle15.js  maze.js  memory.js
+│   │   └── arcade.js           #   Pong (previsione), Breakout (livelli, collisioni), Space Invaders (sprite, scudi)
+│   ├── shared/                 # Toolkit comune delle scene
+│   │   ├── ArcadeScene.js      #   classe base: ciclo a tempo reale, pausa, fine partita, effetti
+│   │   ├── Menu.js             #   menu neon (tastiera, mouse, touch)
+│   │   ├── PixelText.js        #   testo pixel-art con glow, cache di texture LRU
+│   │   ├── Fx.js               #   particelle, testi a comparsa, screen shake
+│   │   ├── Audio.js            #   riproduzione Web Audio
+│   │   ├── Settings.js         #   audio / CRT / notifiche
+│   │   ├── Draw.js             #   pannelli neon, bitmap, linee luminose
+│   │   ├── catalog.js          #   catalogo dei 9 giochi
+│   │   └── SceneKit.js         #   helper per i controlli touch
 │   ├── ui/
-│   │   ├── VirtualPad.js             # Gamepad virtuale + gesti touch
-│   │   └── virtual-pad.css           # Layout responsive (verticale/orizzontale)
-│   ├── shared/
-│   │   └── SceneKit.js               # Helper comuni: menu pausa, testi tastiera/touch
+│   │   ├── VirtualPad.js       # Gamepad virtuale + gesti touch
+│   │   └── virtual-pad.css     # Layout responsive (verticale/orizzontale)
 │   └── scenes/
-│       ├── LauncherScene.js          # Menu principale retro CRT
-│       ├── SnakeScene.js
-│       ├── TetrisScene.js
-│       ├── PongScene.js
-│       ├── BreakoutScene.js
-│       ├── SpaceInvadersScene.js
-│       ├── MazeRunnerScene.js
-│       ├── MemoryGameScene.js
-│       ├── Puzzle15Scene.js
-│       └── TicTacToeScene.js
-├── tools/                            # Script di sviluppo (vedi tools/README.md)
-├── package.json
-└── README.md
+│       ├── LauncherScene.js    # Menu principale synthwave
+│       ├── OverlayScene.js     # Sempre in cima: filtro CRT, notifiche, F9 / F11
+│       └── SnakeScene.js  TetrisScene.js  PongScene.js  BreakoutScene.js  SpaceInvadersScene.js
+│           MazeRunnerScene.js  MemoryGameScene.js  Puzzle15Scene.js  TicTacToeScene.js
+├── tests/                      # node:test (logica) + smoke/smoke.mjs (Playwright, nel browser)
+├── docs/                       # Game Design Document + screenshots
+├── tools/                      # Script di sviluppo (non fanno parte del gioco)
+├── eslint.config.js            # Regole del linter
+└── package.json
 ```
 
-### Pattern architetturali utilizzati
+### Pattern e scelte tecniche
 
-- **Scene Pattern**: ogni gioco è una `Phaser.Scene` indipendente. Il launcher usa `scene.start('NomeScene')` con fade in/out per le transizioni. Ogni scena gestisce autonomamente input, rendering e stato. Phaser **riusa la stessa istanza** della scena a ogni avvio, quindi ogni `create()` reimposta tutto lo stato (flag, timer).
-- **Tastiera virtuale**: il gamepad touch (`src/ui/VirtualPad.js`) genera **eventi tastiera sintetici** identici a quelli veri. Le scene restano scritte "per tastiera" e funzionano col touch senza duplicare la logica: ogni scena dichiara solo *quali* pulsanti mostrare con `useTouchLayout()`.
-- **ES Modules nativi**: nessun bundler (Webpack, Vite, ecc.). Phaser 4 è incluso in locale (`src/lib/phaser.esm.min.js`): nessuna dipendenza da CDN esterni.
-- **Graphics API**: tutto il rendering usa `this.add.graphics()` con le API vettoriali di Phaser 4. Niente sprite sheet o asset esterni — i giochi sono completamente procedurali.
-- **Persistenza disaccoppiata**: gli high score vengono salvati su `localStorage` con funzioni `loadScores()`/`saveScores()` locali a ogni scena, senza dipendenze condivise.
+- **Catalogo unico**: in `src/shared/catalog.js` ogni gioco è una riga (scena, descrizione, comandi da tastiera e touch, formato del record, colore). Da lì derivano le tessere, il pannello informativo e le stelline dei record. Aggiungere un decimo gioco = una riga nel catalogo + la sua scena in `main.js`.
+- **Contratto comune dei giochi**: ogni gioco estende `ArcadeScene` e implementa solo `setup()`, `newGame()`, `tick(dt)` e `draw()`. Pausa, fine partita, scelta della modalità, effetti, ritorno al menu e pausa automatica sono gratis. Phaser **riusa la stessa istanza** della scena a ogni avvio, quindi lo stato si reimposta sempre in `setup()`/`newGame()`.
+- **Logica separata dalla grafica**: `TetrisLogic`, `SnakeLogic`, il Puzzle 15, i labirinti e l'AI stanno in `src/logic/` e non importano Phaser: si testano con Node in pochi millisecondi.
+- **Persistenza disaccoppiata**: i giochi usano `recordBest()` / `getBest()`; lo storage viene passato da fuori, quindi nei test si usa uno storage in memoria (`memoryStorage()`).
+- **Tempo reale, non frame**: la fisica usa i secondi (`dt`) con un limite (`MAX_DT`), così il gioco gira uguale a 30, 60 o 144 Hz e non "salta" dopo una pausa.
+- **Testo pixel-art come texture**: ogni scritta è disegnata una volta su un Canvas 2D (con alone neon e ombra) e messa in cache; la cache conta quante scritte usano ogni texture ed elimina solo quelle inutilizzate meno recenti.
+- **Tastiera virtuale**: il gamepad touch (`src/ui/VirtualPad.js`) genera **eventi tastiera sintetici** identici a quelli veri. Le scene restano scritte "per tastiera" e funzionano col touch senza duplicare la logica: ogni scena dichiara solo *quali* pulsanti mostrare in `touchLayout()`.
+- **ES Modules nativi**: nessun bundler (Webpack, Vite…). Phaser 4 è incluso in locale: nessuna dipendenza da CDN esterni.
+- **Un errore non blocca la raccolta**: se un gioco va in crash si torna al launcher con un messaggio "OPS!" e i dettagli nella console.
 
-## 🛠️ Stack tecnologico
+### 🐍 Corrispondenza con la versione Python
 
-- **Linguaggio**: JavaScript (ES2022, ES Modules)
-- **Game framework**: Phaser 4.1.0 (renderer `AUTO`: WebGL, con fallback Canvas 2D)
-- **UI touch**: HTML + CSS Grid + Pointer Events (nessuna libreria)
-- **PWA**: Web App Manifest + Service Worker
-- **Dev server**: `serve` (npm)
-- **Persistenza**: `localStorage`
+Utile se mantieni entrambe le versioni: ogni modulo Python ha il suo gemello JavaScript, con gli stessi nomi di funzioni (in camelCase), le stesse costanti e gli stessi test.
 
-## 📝 Changelog
+| Python (`retro-arcade-collection`) | Phaser (questa repo) |
+|---|---|
+| `retro_arcade_interface.py` | `src/scenes/LauncherScene.js` + `src/shared/catalog.js` |
+| `game_shared.py` | `src/shared/ArcadeScene.js`, `Menu.js`, `Fx.js`, `Draw.js`, `Settings.js` + `src/scenes/OverlayScene.js` |
+| `pixel_font.py` | `src/core/pixelFont.js` + `src/shared/PixelText.js` |
+| `sfx.py` | `src/core/sfx.js` (sintesi) + `src/shared/Audio.js` (Web Audio) |
+| `scores.py` (`scores.json`) | `src/core/scores.js` (`localStorage`) |
+| `game_ai.py` | `src/logic/gameAI.js` |
+| `tetris.py`, `snake.py`, `puzzle15.py`, `maze_runner.py`, `memory_game.py` | `src/logic/*.js` + la scena corrispondente |
+| `pong.py`, `breakout.py`, `space_invaders.py` | `src/logic/arcade.js` + le tre scene |
+| `tris.py` | `src/scenes/TicTacToeScene.js` |
+| `tests/` (pytest) | `tests/*.test.js` (node:test) + `tests/smoke/smoke.mjs` (Playwright) |
+| Ruff | ESLint |
+| PyInstaller (eseguibile) | PWA (app installabile) |
 
-### v1.1.1
-- 🐛 **ESC a schermo intero** veniva intercettato dal browser e non arrivava al gioco: ora usa la Keyboard Lock API (Chrome/Edge) oppure mette in pausa all'uscita dallo schermo intero (altri browser).
-- 🐛 Tenendo premuto `ESC` l'auto-ripetizione della tastiera apriva e chiudeva la pausa da sola (lo stesso per `TAB`, rotazione, drop e hold).
-- ✨ `P` come tasto pausa alternativo in tutti i giochi; `ESC` dal game over torna al menu.
+**Differenze volute** rispetto alla versione desktop:
 
-### v1.1.0
-- 🐛 **Torna al menu**: dalla seconda partita in poi `M`/`ESC` non riportavano più al launcher (stato della scena non reimpostato).
-- 🐛 **Puzzle 15**: la formula di risolvibilità era invertita, quindi **tutti** i puzzle generati erano impossibili.
-- 🐛 **Memory**: una terza carta girata durante l'animazione di una coppia restava scoperta per sempre (partita impossibile da finire); il timer correva anche in pausa e dopo la vittoria.
-- 🐛 **Tetris**: le righe potevano essere conteggiate due volte durante l'animazione; game over ora controlla se il nuovo pezzo entra; anteprima HOLD non azzerata al riavvio; aggiunto wall kick.
-- 🐛 **Pong**: `TAB` faceva perdere il focus alla pagina; la "rivincita" non azzerava il punteggio; la palla poteva rimbalzare sul retro della racchetta; `R` non cambia più la modalità.
-- 🐛 **Breakout**: dopo aver mosso il mouse la tastiera non funzionava più; la palla poteva attraversare i mattoni da 2 colpi o vibrare sui bordi; velocità orizzontale senza limite.
-- 🐛 **Space Invaders**: fuoco illimitato tenendo premuto `Spazio`; più proiettili nello stesso istante toglievano più vite.
-- 🐛 **Tic Tac Toe**: la mossa della CPU "in sospeso" finiva sulla nuova partita dopo `R`/`T`.
-- 🐛 **Snake / Maze**: due svolte rapide venivano perse; il riavvio dal menu di pausa lasciava la pausa a schermo; timer del labirinto fermo.
-- 🐛 **Launcher**: doppio click/Invio avviava due giochi insieme; listener duplicati; miniatura del Puzzle 15 fuori dalla tessera; griglia non centrata.
-- ✨ Supporto completo a **smartphone e tablet** (gamepad virtuale, gesti, multi-touch, layout responsive, safe area per i notch).
-- ✨ **PWA** installabile e giocabile offline, schermo intero, pausa automatica in background, fallback Canvas per i dispositivi senza WebGL.
+- lo screenshot è su `F9` (nel browser `F12` apre gli Strumenti per sviluppatori) e viene scaricato come PNG;
+- niente voce "Esci dal gioco": una pagina web non può chiudere la propria scheda;
+- `R` ricomincia la partita in tutti i giochi e l'ultima modalità scelta viene ricordata;
+- a Space Invaders tenendo premuto si spara a ripetizione (sempre al massimo 2 colpi in volo), molto più comodo col touch;
+- in più: gamepad virtuale, gesti, multi-touch, PWA offline, pausa automatica in background.
+
+## ✅ Test e qualità del codice
+
+```bash
+npm test                 # 73 test sulla logica, ~2 secondi, nessun browser
+npm run lint             # ESLint
+npm run test:smoke       # gioca davvero i 9 giochi in Chromium senza finestra
+npm run screenshots      # come sopra + rigenera le immagini in docs/screenshots
+npm run check            # controllo veloce della sintassi di tutti i file
+```
+
+- I test usano il **test runner integrato in Node** (`node:test`), quindi non serve installare nulla. Il test dell'AI esplora **tutte** le partite possibili contro la CPU "Impossibile" e verifica che non perda mai; un altro controlla che il service worker metta in cache ogni file del gioco.
+- Lo **smoke test** avvia un piccolo server, apre il gioco con [Playwright](https://playwright.dev/), entra in ogni gioco dal launcher, gioca qualche secondo con input simulati, apre la pausa, torna al menu e fallisce se compare anche un solo errore nella console. La prima volta scarica il browser con `npx playwright install chromium`.
+
+Consiglio: lancia `npm test` e `npm run lint` prima di ogni commit, così ti accorgi subito se qualcosa si è rotto.
+
+## 🌐 Pubblicare su GitHub Pages
+
+Il gioco è un sito statico, quindi si pubblica gratis su GitHub Pages: nella repo **Settings → Pages → Build and deployment → Deploy from a branch**, scegli `main` e la cartella `/ (root)`. Dopo un minuto è online su `https://<utente>.github.io/retro-arcade-collection-phaser/`, in HTTPS (necessario per la PWA e il gioco offline).
+Guida: <https://docs.github.com/pages/getting-started-with-github-pages>
+
+> Dopo un aggiornamento, se il telefono mostra ancora la versione vecchia, chiudi e riapri l'app: il service worker usa la strategia "prima la rete" e scarica i file nuovi appena c'è connessione.
+
+## 📖 Game Design Document
+
+Dettagli su design, regole di ogni gioco e scelte tecniche: [docs/GDD_retro_arcade_collection.docx](docs/GDD_retro_arcade_collection.docx). Lo storico delle modifiche è nel [CHANGELOG](CHANGELOG.md).
+
+## 🛠️ Stack tecnologico (e dove approfondire)
+
+| Tecnologia | Uso | Per saperne di più |
+|---|---|---|
+| JavaScript (ES2022, ES Modules) | Linguaggio | [developer.mozilla.org/docs/Web/JavaScript](https://developer.mozilla.org/docs/Web/JavaScript) |
+| Phaser 4.1.0 | Rendering WebGL/Canvas, scene, input | [docs.phaser.io](https://docs.phaser.io/) |
+| Web Audio API | Effetti chiptune sintetizzati | [MDN – Web Audio API](https://developer.mozilla.org/docs/Web/API/Web_Audio_API) |
+| Canvas 2D | Font pixel, labirinti, filtro CRT | [MDN – Canvas API](https://developer.mozilla.org/docs/Web/API/Canvas_API) |
+| Pointer Events + CSS Grid | Gamepad virtuale e layout responsive | [MDN – Pointer events](https://developer.mozilla.org/docs/Web/API/Pointer_events) |
+| Web App Manifest + Service Worker | App installabile, gioco offline | [web.dev/learn/pwa](https://web.dev/learn/pwa) |
+| localStorage | Record e impostazioni | [MDN – localStorage](https://developer.mozilla.org/docs/Web/API/Window/localStorage) |
+| node:test | Test automatici | [nodejs.org/api/test.html](https://nodejs.org/api/test.html) |
+| Playwright | Smoke test nel browser | [playwright.dev](https://playwright.dev/) |
+| ESLint | Linter | [eslint.org](https://eslint.org/docs/latest/) |
+| serve | Server di sviluppo | [npmjs.com/package/serve](https://www.npmjs.com/package/serve) |
+
+Curiosità sugli algoritmi usati: [Super Rotation System](https://tetris.wiki/Super_Rotation_System) e [7-bag](https://tetris.wiki/Random_Generator) (Tetris), [Minimax](https://it.wikipedia.org/wiki/Minimax) e [potatura alfa-beta](https://it.wikipedia.org/wiki/Potatura_alfa-beta) (Tris), [generazione di labirinti con DFS](https://en.wikipedia.org/wiki/Maze_generation_algorithm) e [BFS](https://it.wikipedia.org/wiki/Ricerca_in_ampiezza) (Maze Runner), [risolvibilità del gioco del 15](https://it.wikipedia.org/wiki/Gioco_del_quindici).
+
+## 🗺️ Idee per il futuro
+
+- Classifica locale con le iniziali del giocatore (le classiche 3 lettere da sala giochi)
+- Supporto ai gamepad fisici con la [Gamepad API](https://developer.mozilla.org/docs/Web/API/Gamepad_API) (si collegherebbe al `VirtualPad`, che parla già "tastiera")
+- Musica di sottofondo chiptune generata dallo stesso sintetizzatore
+- Sincronizzazione dei record tra versione Python e versione web (export/import del JSON)
 
 ## 👤 Autore
 

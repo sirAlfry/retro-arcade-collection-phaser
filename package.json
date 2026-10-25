@@ -1,17 +1,28 @@
 {
   "name": "retro-arcade-collection-phaser",
-  "version": "1.1.1",
-  "description": "Retro Arcade Collection - 9 giochi arcade classici portati in Phaser 4, giocabili da PC, tablet e smartphone",
+  "version": "3.0.0",
+  "description": "Retro Arcade Collection - 9 giochi arcade classici in Phaser 4, allineati alla versione Python 3.0: launcher synthwave, font pixel 5x7, audio chiptune sintetizzato, record persistenti. Giocabili da PC, tablet e smartphone.",
   "author": "Alfredo De Donno (Sir Alfry)",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "npx serve . --cors -p 3000",
     "start": "npx serve . --cors -p 3000",
     "dev:py": "python -m http.server 3000",
+    "test": "node --test",
+    "test:smoke": "node tests/smoke/smoke.mjs",
+    "screenshots": "node tests/smoke/smoke.mjs --shots",
+    "lint": "eslint .",
     "check": "bash tools/check_syntax.sh"
   },
   "devDependencies": {
-    "serve": "^14.0.0"
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.0.0",
+    "globals": "^17.0.0",
+    "playwright": "^1.56.0",
+    "serve": "^14.2.0"
   }
 }

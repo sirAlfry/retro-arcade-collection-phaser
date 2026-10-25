@@ -1,283 +1,197 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
+/**
+ * Snake — mangia, cresci, non morderti la coda. Porting di snake.py.
+ *
+ * Le regole stanno in src/logic/snake.js (testate); qui c'è solo grafica,
+ * input ed effetti: corpo continuo con sfumatura e occhi che guardano dove
+ * va il serpente, frutto bonus che lampeggia prima di sparire con la sua
+ * barra del tempo, particelle, testi a comparsa, screen shake alla morte.
+ */
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import { ptext } from '../shared/PixelText.js';
+import { drawPanel } from '../shared/Draw.js';
+import { SYS, pick } from '../shared/SceneKit.js';
+import { getBest, recordBest } from '../core/scores.js';
+import {
+  SnakeLogic, GRID, HUD_H, COLS, ROWS, BONUS_LIFETIME, RED_POINTS, BLUE_POINTS,
+} from '../logic/snake.js';
+import {
+  W, H, WHITE, BLACK, TEXT_DIM, NEON_GREEN, NEON_RED, NEON_BLUE, NEON_CYAN, NEON_YELLOW, NEON_ORANGE,
+  fromRgb, lerpColor,
+} from '../core/palette.js';
 
-const W = 800, H = 600, GRID = 20;
-const SCORES_KEY = 'retro_scores';
-
-function loadScores() { try { return JSON.parse(localStorage.getItem(SCORES_KEY) || '{}'); } catch { return {}; } }
-function saveScores(s) { try { localStorage.setItem(SCORES_KEY, JSON.stringify(s)); } catch {} }
-
-const DIRS = {
-  left:  [-GRID, 0],
-  right: [GRID, 0],
-  up:    [0, -GRID],
-  down:  [0, GRID],
+const DIRECTIONS = {
+  ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
 };
 
-export default class SnakeScene extends Phaser.Scene {
-  constructor() { super({ key: 'SnakeScene' }); }
+const cellX = (c) => c[0] * GRID;
+const cellY = (c) => HUD_H + c[1] * GRID;
 
-  create() {
-    // Phaser reuses the scene instance: every flag must be reset here
-    this._leaving = false;
-    this.paused = false;
-    this.moveTimer = null;
+export default class SnakeScene extends ArcadeScene {
+  constructor() { super('SnakeScene'); }
 
-    this._reset();
-    this._buildGraphics();
-    this._setupInput();
-
-    // Scroll timer
-    this.moveTimer = this.time.addEvent({
-      delay: 120, loop: true, callback: this._step, callbackScope: this
-    });
-
-    // Pause overlay (clickable / touchable)
-    this.pauseMenu = createPauseMenu(this, {
-      items: [
-        { label: 'Riprendi',   key: 'ESC/P', action: () => this._resumeGame() },
-        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
-        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
-      ],
-    });
-
-    useTouchLayout(this, {
-      system: [SYS.pause(), SYS.restart(), SYS.menu()],
+  touchLayout() {
+    return {
+      system: [SYS.pause(), SYS.restart()],
       dpad: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', mode: 'tap' },
       gestures: { swipe: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }, step: 26 },
-    });
+    };
   }
 
-  _reset() {
-    const cx = Math.floor(W / (2 * GRID)) * GRID + GRID / 2;
-    const cy = Math.floor(H / (2 * GRID)) * GRID + GRID / 2;
-    this.snake = [
-      [cx, cy], [cx - GRID, cy], [cx - GRID * 2, cy]
-    ];
-    this.dir = DIRS.right;
-    this.dirQueue = [];   // buffered turns: two quick key presses are both honoured
-    this.alive = true;
-    this.score = 0;
-    this.highScore = loadScores()['snake'] || 0;
-    this.particles = [];
-    this.redFood = this._spawnFood([]);
-    this.blueFood = this._spawnFood([this.redFood]);
-    this.blueVisible = true;
-    this.blueCooldown = 0;
-    if (this.moveTimer) this.moveTimer.delay = 120;
+  setup() {
+    // campo a scacchiera, disegnato una volta sola in una texture
+    const key = '__snake_field';
+    if (!this.textures.exists(key)) {
+      const c = document.createElement('canvas');
+      c.width = COLS * GRID; c.height = ROWS * GRID;
+      const ctx = c.getContext('2d');
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#101224' : '#14162a';
+          ctx.fillRect(x * GRID, y * GRID, GRID, GRID);
+        }
+      }
+      this.textures.addCanvas(key, c);
+    }
+    this.add.image(0, HUD_H, key).setOrigin(0, 0).setDepth(0);
+    const frame = this.add.graphics().setDepth(1);
+    frame.lineStyle(2, NEON_GREEN, 1);
+    frame.strokeRect(1, HUD_H - 1, W - 2, H - HUD_H);
+
+    this.gFood = this.add.graphics().setDepth(2);
+    this.gSnake = this.add.graphics().setDepth(3);
+    this.gHud = this.add.graphics().setDepth(10);
+    this.txtScore = ptext(this, 12, HUD_H / 2, '', 2, NEON_CYAN, 'midleft').setDepth(10);
+    this.txtBest = ptext(this, W / 2, HUD_H / 2, '', 2, NEON_YELLOW, 'center').setDepth(10);
+    this.txtLen = ptext(this, W - 12, HUD_H / 2, '', 2, NEON_GREEN, 'midright').setDepth(10);
+    this.gStart = this.add.graphics().setDepth(20);
+    this.txtStart1 = ptext(this, W / 2, H / 2 + 50, 'PREMI UNA FRECCIA', 3, WHITE, 'center').setDepth(21);
+    this.txtStart2 = ptext(this, W / 2, H / 2 + 78, 'PER INIZIARE', 2, TEXT_DIM, 'center').setDepth(21);
+    this.newGame();
   }
 
-  _spawnFood(avoid) {
-    const occupiedSet = new Set([
-      ...this.snake.map(([x, y]) => `${x},${y}`),
-      ...avoid.map(([x, y]) => `${x},${y}`)
-    ]);
-    let x, y;
-    do {
-      x = Math.floor(Math.random() * (W / GRID)) * GRID + GRID / 2;
-      y = Math.floor(Math.random() * (H / GRID)) * GRID + GRID / 2;
-    } while (occupiedSet.has(`${x},${y}`));
-    return [x, y];
+  newGame() {
+    this.logic = new SnakeLogic();
+    this.best = getBest(this.store, 'snake', 0) || 0;
+    this.dying = 0;
+    this.flash = false;
   }
 
-  _buildGraphics() {
-    // Background grid
-    const bg = this.add.graphics();
-    bg.lineStyle(1, 0x282832, 1);
-    for (let x = 0; x < W; x += GRID) { bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, H); bg.strokePath(); }
-    for (let y = 0; y < H; y += GRID) { bg.beginPath(); bg.moveTo(0, y); bg.lineTo(W, y); bg.strokePath(); }
-    bg.setDepth(0);
+  saveOnExit() { recordBest(this.store, 'snake', this.logic?.score || 0); }
 
-    this.gSnake  = this.add.graphics().setDepth(2);
-    this.gFood   = this.add.graphics().setDepth(2);
-    this.gParts  = this.add.graphics().setDepth(3);
+  onKey(e) {
+    const d = DIRECTIONS[e.code];
+    if (d && this.logic.alive) this.logic.turn(d);
+  }
 
+  tick(dt) {
+    const game = this.logic;
+    if (this.dying > 0) {   // breve animazione di morte prima dei risultati
+      this.dying -= dt;
+      this.flash = Math.floor(this.dying * 10) % 2 === 0;
+      if (this.dying <= 0) this.finish();
+      return;
+    }
+    game.update(dt);
+    for (const [kind, cell] of game.popEvents()) {
+      const cx = cellX(cell) + GRID / 2, cy = cellY(cell) + GRID / 2;
+      if (kind === 'eat') {
+        Audio.play('eat');
+        this.particles.burst(cx, cy, [NEON_RED, NEON_ORANGE, NEON_YELLOW], 14, { speed: [60, 200], life: [0.25, 0.6] });
+        this.popups.add(`+${RED_POINTS}`, cx, cy - 10, NEON_YELLOW);
+      } else if (kind === 'bonus') {
+        Audio.play('bonus');
+        this.particles.burst(cx, cy, [NEON_BLUE, NEON_CYAN, WHITE], 24, { speed: [80, 260], life: [0.3, 0.8] });
+        this.popups.add(`+${BLUE_POINTS}`, cx, cy - 10, NEON_CYAN, 1, 3);
+      } else if (kind === 'die') {
+        Audio.play('hurt');
+        this.shake.add(0.7);
+        game.body.filter((_, i) => i % 2 === 0).forEach((seg) => {
+          this.particles.burst(cellX(seg) + GRID / 2, cellY(seg) + GRID / 2, [NEON_GREEN, WHITE], 5,
+            { speed: [40, 180], life: [0.4, 0.9] });
+        });
+        this.dying = 0.75;
+      }
+    }
+  }
+
+  finish() {
+    const game = this.logic;
+    const newRecord = recordBest(this.store, 'snake', game.score);
+    this.best = Math.max(this.best, game.score);
+    this.endScreen('GAME OVER', [
+      `Punteggio: ${game.score}   Lunghezza: ${game.body.length}`,
+      `Record: ${this.best}`,
+    ], { newRecord });
+  }
+
+  drawFood(g, cell, color, visible = true) {
+    if (!visible) return;
+    const cx = cellX(cell) + GRID / 2, cy = cellY(cell) + GRID / 2;
+    const r = GRID / 2 - 2 + Math.round(1.5 * Math.sin(this.t * 6));
+    g.fillStyle(color, 60 / 255); g.fillCircle(cx, cy, GRID - 2);
+    g.fillStyle(color, 1); g.fillCircle(cx, cy, r);
+    g.fillStyle(lerpColor(color, WHITE, 0.6), 1); g.fillCircle(cx - 3, cy - 3, 2);
+    g.lineStyle(2, fromRgb(90, 200, 90), 1); g.lineBetween(cx, cy - GRID / 2 + 2, cx + 3, cy - GRID / 2 - 2);
+  }
+
+  draw() {
+    const game = this.logic;
+    const t = this.t;
+    // cibo
+    const f = this.gFood;
+    f.clear();
+    this.drawFood(f, game.red, NEON_RED);
+    if (game.blue) {
+      const blinking = game.blueTimer < 2 && Math.floor(t * 8) % 2 === 0;
+      this.drawFood(f, game.blue, NEON_BLUE, !blinking);
+    }
+    // serpente: corpo continuo con sfumatura, occhi sulla testa
+    const g = this.gSnake;
+    g.clear();
+    const n = game.body.length;
+    for (let i = n - 1; i >= 0; i--) {
+      const seg = game.body[i];
+      const color = this.flash
+        ? (Math.floor(i / 2) % 2 === 0 ? WHITE : NEON_RED)
+        : lerpColor(fromRgb(120, 255, 140), fromRgb(20, 120, 60), i / Math.max(1, n - 1));
+      const x = cellX(seg), y = cellY(seg);
+      g.fillStyle(color, 1);
+      if (i < n - 1) {   // ponte verso il segmento precedente -> corpo continuo
+        const nx = cellX(game.body[i + 1]), ny = cellY(game.body[i + 1]);
+        const minX = Math.min(x, nx) + 3, minY = Math.min(y, ny) + 3;
+        g.fillRect(minX, minY, Math.abs(x - nx) + GRID - 6, Math.abs(y - ny) + GRID - 6);
+      }
+      const inset = i < n - 1 ? 1 : 3;
+      g.fillRoundedRect(x + inset, y + inset, GRID - 2 * inset, GRID - 2 * inset, 7);
+      if (i % 3 === 1 && !this.flash) {
+        g.fillStyle(lerpColor(color, WHITE, 0.25), 1);
+        g.fillCircle(x + GRID / 2, y + GRID / 2, 2);
+      }
+    }
+    const [hx, hy] = [cellX(game.body[0]) + GRID / 2, cellY(game.body[0]) + GRID / 2];
+    const [dx, dy] = game.direction;
+    for (const side of [-1, 1]) {
+      const ex = hx + dx * 4 + -dy * side * 5, ey = hy + dy * 4 + dx * side * 5;
+      g.fillStyle(WHITE, 1); g.fillCircle(ex, ey, 3);
+      g.fillStyle(BLACK, 1); g.fillCircle(ex + dx, ey + dy, 1);
+    }
     // HUD
-    this.scoreTxt  = this.add.text(10, 10, '', { fontFamily: 'monospace', fontSize: '16px', color: '#b4f0b4' }).setDepth(10);
-    this.highTxt   = this.add.text(10, 30, '', { fontFamily: 'monospace', fontSize: '16px', color: '#c8c864' }).setDepth(10);
-    this.overTxt   = this.add.text(W/2, H/2 - 40, '', {
-      fontFamily: 'monospace', fontSize: '28px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.overSub   = this.add.text(W/2, H/2 + 6, '', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc',
-      stroke: '#000', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-
-    this._redrawHUD();
-  }
-
-  _redrawHUD() {
-    this.scoreTxt.setText(`SCORE: ${this.score}`);
-    this.highTxt.setText(`HIGH:  ${this.highScore}`);
-  }
-
-  _turn(name) {
-    if (!this.alive || this.paused) return;
-    const next = DIRS[name];
-    // Validate against the last *queued* direction (or the current one)
-    const last = this.dirQueue.length ? this.dirQueue[this.dirQueue.length - 1] : this.dir;
-    if (next === last) return;
-    if (next[0] === -last[0] && next[1] === -last[1]) return; // no 180° turns
-    if (this.dirQueue.length < 2) this.dirQueue.push(next);
-  }
-
-  _setupInput() {
-    const kb = this.input.keyboard;
-    kb.addCapture('UP,DOWN,LEFT,RIGHT,SPACE');
-    kb.on('keydown-LEFT',  () => this._turn('left'));
-    kb.on('keydown-RIGHT', () => this._turn('right'));
-    kb.on('keydown-UP',    () => this._turn('up'));
-    kb.on('keydown-DOWN',  () => this._turn('down'));
-    kb.on('keydown-A',     () => this._turn('left'));
-    kb.on('keydown-D',     () => this._turn('right'));
-    kb.on('keydown-W',     () => this._turn('up'));
-    kb.on('keydown-S',     () => this._turn('down'));
-    kb.on('keydown-R',     () => this._restart());
-    kb.on('keydown-M',     () => this._returnToMenu());
-    onPauseKeys(this, (e) => {
-      // On the game-over screen there is nothing to pause: ESC means "exit" → back to the menu
-      if (!this.alive) { if (e?.keyCode === 27) this._returnToMenu(); return; }
-      if (this.paused) this._resumeGame(); else this._pauseGame();
-    });
-  }
-
-  _restart() {
-    this._resumeGame();
-    this._reset();
-    this.overTxt.setVisible(false);
-    this.overSub.setVisible(false);
-    this._redrawHUD();
-  }
-
-  _step() {
-    if (!this.alive || this.paused) return;
-    if (this.dirQueue.length) this.dir = this.dirQueue.shift();
-    const [hx, hy] = this.snake[0];
-    const [dx, dy] = this.dir;
-    const nx = hx + dx, ny = hy + dy;
-
-    // Wall collision
-    if (nx < GRID/2 || ny < GRID/2 || nx > W - GRID/2 || ny > H - GRID/2) {
-      this._die(); return;
+    this.txtScore.setText(`PUNTEGGIO ${game.score}`);
+    this.txtBest.setText(`RECORD ${Math.max(this.best, game.score)}`);
+    this.txtLen.setText(`LUNGHEZZA ${n}`);
+    const hud = this.gHud;
+    hud.clear();
+    if (game.blue) {
+      hud.fillStyle(NEON_BLUE, 1);
+      hud.fillRect(W / 2 - 60, HUD_H - 7, Math.round(120 * Math.max(0, game.blueTimer) / BONUS_LIFETIME), 3);
     }
-    // Self collision (the tail cell is about to move away, so it doesn't count)
-    const body = this.snake.slice(0, -1);
-    if (body.some(([sx, sy]) => sx === nx && sy === ny)) {
-      this._die(); return;
-    }
-
-    this.snake.unshift([nx, ny]);
-
-    let grew = false;
-    const now = this.time.now;
-
-    // Red food
-    if (nx === this.redFood[0] && ny === this.redFood[1]) {
-      this.score += 2;
-      this._addParticles(this.redFood[0], this.redFood[1], 0xdc1414);
-      this.redFood = this._spawnFood([this.blueFood]);
-      grew = true;
-    }
-    // Blue food
-    else if (this.blueVisible && nx === this.blueFood[0] && ny === this.blueFood[1]) {
-      this.score += 5;
-      this._addParticles(this.blueFood[0], this.blueFood[1], 0x3c8cdc);
-      this.blueVisible = false;
-      this.blueCooldown = now + 5000;
-      grew = true;
-    }
-
-    if (!grew) this.snake.pop();
-
-    // Respawn blue food
-    if (!this.blueVisible && now >= this.blueCooldown) {
-      this.blueFood = this._spawnFood([this.redFood]);
-      this.blueVisible = true;
-    }
-
-    // Speed up
-    const newDelay = Math.max(60, 120 - Math.floor(this.score / 5) * 4);
-    this.moveTimer.delay = newDelay;
-
-    // Update high score
-    if (this.score > this.highScore) {
-      this.highScore = this.score;
-      const s = loadScores(); s['snake'] = this.highScore; saveScores(s);
-    }
-    this._redrawHUD();
-  }
-
-  _die() {
-    this.alive = false;
-    this.dirQueue = [];
-    const s = loadScores(); s['snake'] = Math.max(s['snake'] || 0, this.score); saveScores(s);
-    this.overTxt.setText('GAME OVER').setVisible(true);
-    this.overSub.setText(`Score: ${this.score}   High: ${this.highScore}\n\n` +
-      pick('R: riavvia   M/ESC: menu', 'Riavvia o torna al Menu con i pulsanti')).setAlign('center').setVisible(true);
-  }
-
-  _addParticles(x, y, color) {
-    for (let i = 0; i < 8; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 1.5 + Math.random() * 2.5;
-      this.particles.push({ x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed, life: 20, color });
-    }
-  }
-
-  // ─── Pause ──────────────────────────────────────────────────────────────────
-
-  _pauseGame() {
-    this.paused = true;
-    this.pauseMenu.show();
-  }
-
-  _resumeGame() {
-    this.paused = false;
-    this.pauseMenu.hide();
-  }
-
-  /** Called by main.js when the tab/app goes to the background. */
-  autoPause() {
-    if (this.alive && !this.paused && !this._leaving) this._pauseGame();
-  }
-
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
-  }
-
-  // ─── Render ─────────────────────────────────────────────────────────────────
-
-  update(time, delta) {
-    // Draw snake
-    this.gSnake.clear();
-    this.snake.forEach(([sx, sy], i) => {
-      const t = i / Math.max(1, this.snake.length - 1);
-      const bright = Math.floor(200 * (1 - t * 0.6));
-      const col = i === 0 ? (this.alive ? 0x64ff64 : 0xff6464) : Phaser.Display.Color.GetColor(20, bright, 30);
-      this.gSnake.fillStyle(col);
-      this.gSnake.fillRect(sx - GRID/2, sy - GRID/2, GRID, GRID);
-    });
-
-    // Draw food
-    this.gFood.clear();
-    this.gFood.fillStyle(0xc81e1e); this.gFood.fillCircle(this.redFood[0], this.redFood[1], GRID/2 - 2);
-    if (this.blueVisible) {
-      this.gFood.fillStyle(0x328cdc); this.gFood.fillCircle(this.blueFood[0], this.blueFood[1], GRID/2 - 2);
-    }
-
-    // Particles (frame-rate independent)
-    const k = Math.min(delta, 50) / 16.67;
-    this.gParts.clear();
-    this.particles = this.particles.filter(p => p.life > 0);
-    this.particles.forEach(p => {
-      p.x += p.vx * k; p.y += p.vy * k; p.life -= k;
-      const a = Math.max(0, p.life / 20);
-      this.gParts.fillStyle(p.color, a);
-      this.gParts.fillRect(p.x - 2, p.y - 2, 4, 4);
-    });
+    // "premi una freccia"
+    const waiting = !game.started;
+    this.gStart.clear();
+    if (waiting) drawPanel(this.gStart, W / 2 - 230, H / 2 + 25, 460, 70, NEON_GREEN, 200 / 255);
+    this.txtStart1.setText(pick('PREMI UNA FRECCIA', 'TOCCA LA CROCE')).setVisible(waiting);
+    this.txtStart2.setText(pick('PER INIZIARE', 'O FAI SWIPE PER INIZIARE')).setVisible(waiting);
   }
 }

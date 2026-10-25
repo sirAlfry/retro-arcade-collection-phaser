@@ -1,270 +1,283 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, bindHint, onInputChange, pick, SYS, noRepeat } from '../shared/SceneKit.js';
+/**
+ * Tic Tac Toe (Tris) — contro un amico o contro il computer.
+ * Porting di tris.py.
+ *
+ * * Modalità: VS CPU (facile / medio / impossibile) oppure 2 giocatori.
+ * * La CPU "impossibile" usa minimax completo con tabella di trasposizione
+ *   (src/logic/gameAI.js): non perde mai, lo dimostra un test esaustivo.
+ * * Chi inizia si alterna a ogni partita, così anche la CPU apre.
+ * * Segni al neon disegnati con un tratto animato, linea vincente animata,
+ *   anteprima al passaggio del mouse, cursore da tastiera (frecce + INVIO).
+ * * Vittorie e pareggi vengono salvati (tris_x, tris_o, tris_draw).
+ */
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import Settings from '../shared/Settings.js';
+import { ptext } from '../shared/PixelText.js';
+import { drawPanel } from '../shared/Draw.js';
+import { SYS, pick } from '../shared/SceneKit.js';
+import { GameAI, TicTacToeState, winningLine } from '../logic/gameAI.js';
+import {
+  W, H, WHITE, TEXT_DIM, NEON_RED, NEON_BLUE, NEON_PURPLE, NEON_GREEN, NEON_YELLOW, NEON_MAGENTA, fromRgb,
+} from '../core/palette.js';
 
-const W = 800, H = 600;
-const CELL = 140, OFF_X = (W - CELL * 3) / 2, OFF_Y = (H - CELL * 3) / 2 + 10;
+const CELL = 150;
+const BOARD = CELL * 3;
+const OFF_X = (W - BOARD) / 2;
+const OFF_Y = 52;
+const CPU_DELAY = 0.45;
+const STROKE_TIME = 0.18;
+const LEVELS = ['easy', 'medium', 'hard'];
+const LEVEL_NAMES = { easy: 'FACILE', medium: 'MEDIO', hard: 'IMPOSSIBILE' };
+const MODES = ['VS CPU · FACILE', 'VS CPU · MEDIO', 'VS CPU · IMPOSSIBILE', '2 GIOCATORI'];
+const GOLD = fromRgb(255, 230, 60);
 
-const MODES = ['1P', '2P', 'AI'];
-const MODE_LABEL = {
-  '1P': 'vs CPU (casuale)',
-  '2P': '2 giocatori',
-  'AI': 'vs CPU (imbattibile)',
-};
+const cellRect = (r, c) => ({ x: OFF_X + c * CELL, y: OFF_Y + r * CELL, w: CELL, h: CELL });
 
-const WIN_LINES = [
-  [0,1,2],[3,4,5],[6,7,8],  // rows
-  [0,3,6],[1,4,7],[2,5,8],  // cols
-  [0,4,8],[2,4,6],          // diagonals
-];
-
-// Minimax AI
-function minimax(board, isMax, depth) {
-  const w = checkWinner(board);
-  if (w === 'O') return 10 - depth;
-  if (w === 'X') return depth - 10;
-  if (board.every(v => v)) return 0;
-  const scores = [];
-  for (let i = 0; i < 9; i++) {
-    if (!board[i]) {
-      board[i] = isMax ? 'O' : 'X';
-      scores.push(minimax(board, !isMax, depth + 1));
-      board[i] = null;
-    }
+/** Disegna una X (1) o una O (-1) con il tratto neon animato (progress 0..1). */
+function drawMark(g, mark, rect, progress, alpha = 1) {
+  progress = Math.max(0, Math.min(1, progress));
+  const inset = Math.floor(CELL * 0.42) / 2;
+  const ix = rect.x + inset, iy = rect.y + inset, iw = rect.w - 2 * inset;
+  if (mark === 1) {
+    const segs = [[ix, iy, ix + iw, iy + iw], [ix + iw, iy, ix, iy + iw]];
+    segs.forEach(([x1, y1, x2, y2], k) => {
+      const p = Math.max(0, Math.min(1, progress * 2 - k));
+      if (p <= 0) return;
+      const ex = x1 + (x2 - x1) * p, ey = y1 + (y2 - y1) * p;
+      g.lineStyle(22, NEON_RED, alpha / 4); g.lineBetween(x1, y1, ex, ey);
+      g.lineStyle(10, NEON_RED, alpha); g.lineBetween(x1, y1, ex, ey);
+    });
+  } else {
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    const radius = iw / 2 + 4;
+    const start = -Math.PI / 2;
+    const end = start - progress * Math.PI * 2;   // antiorario, come pygame.draw.arc
+    g.lineStyle(20, NEON_BLUE, alpha / 4);
+    g.beginPath(); g.arc(cx, cy, radius + 3, start, end, true); g.strokePath();
+    g.lineStyle(10, NEON_BLUE, alpha);
+    g.beginPath(); g.arc(cx, cy, radius, start, end, true); g.strokePath();
   }
-  return isMax ? Math.max(...scores) : Math.min(...scores);
 }
 
-function checkWinner(board) {
-  for (const [a,b,c] of WIN_LINES) {
-    if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
-  }
-  return null;
-}
+export default class TicTacToeScene extends ArcadeScene {
+  constructor() { super('TicTacToeScene'); }
 
-function bestMove(board) {
-  let best = -Infinity, move = -1;
-  for (let i = 0; i < 9; i++) {
-    if (!board[i]) {
-      board[i] = 'O';
-      const score = minimax(board, false, 0);
-      board[i] = null;
-      if (score > best) { best = score; move = i; }
-    }
-  }
-  return move;
-}
-
-export default class TicTacToeScene extends Phaser.Scene {
-  constructor() { super({ key: 'TicTacToeScene' }); }
-
-  create() {
-    this._leaving = false;
-    this.aiEvent = null;
-    if (!this.mode) this.mode = '1P'; // '1P', '2P', 'AI' — remembered between visits
-    this._reset();
-    this._buildUI();
-    this._setupInput();
-
-    // Touch: cells are tapped directly
-    useTouchLayout(this, { system: [SYS.restart(), SYS.mode('KeyT'), SYS.menu()] });
+  touchLayout() {
+    return { system: [SYS.pause(), SYS.mode('Tab'), { label: 'CPU', key: 'KeyL' }, SYS.restart()] };
   }
 
-  _reset() {
-    this.board = Array(9).fill(null);
-    this.turn = 'X';
+  async setup() {
+    const choice = await this.selectMenu('TIC TAC TOE', MODES, ['X sei tu, O è la CPU o il tuo amico'], 1);
+    if (choice === null) return;
+    this.vsCpu = choice < 3;
+    this.level = LEVELS[Math.min(choice, 2)];
+    this.ai = GameAI.forLevel(this.vsCpu ? this.level : 'medium', -1);
+    const data = this.store.load();
+    this.tally = { x: data.tris_x || 0, o: data.tris_o || 0, draw: data.tris_draw || 0 };
+
+    this.gGrid = this.add.graphics().setDepth(1);
+    this.gMarks = this.add.graphics().setDepth(2);
+    this.gPanel = this.add.graphics().setDepth(5);
+    this.txtLeft = ptext(this, 16, 22, '', 2, NEON_RED, 'midleft');
+    this.txtDraw = ptext(this, W / 2, 22, '', 2, TEXT_DIM, 'center');
+    this.txtRight = ptext(this, W - 16, 22, '', 2, NEON_BLUE, 'midright');
+    this.txtStatus = ptext(this, W / 2, H - 22, '', 2, WHITE, 'center').setDepth(6);
+    this.txtResult = ptext(this, W / 2, H - 50, '', 3, WHITE, 'center').setDepth(6);
+    this.txtHint = ptext(this, W / 2, H - 24, '', 1, TEXT_DIM, 'center').setDepth(6);
+
+    this.starter = 1;
+    this.cursor = [1, 1];
+    this.hover = null;
+    this.newRound(false);
+  }
+
+  newGame() { this.newRound(false); }
+
+  newRound(alternate = true) {
+    if (alternate) this.starter = -this.starter;
+    this.board = [[null, null, null], [null, null, null], [null, null, null]];
+    this.turn = this.starter;
     this.winner = null;
-    this.winLine = null;
-    this.drawFlag = false;
-    this.scores = { X: 0, O: 0, draws: 0, ...this.scores };
-    this.aiThinking = false;
-    // A pending AI move belongs to the previous board: cancel it
-    if (this.aiEvent) { this.aiEvent.remove(false); this.aiEvent = null; }
+    this.line = null;
+    this.over = false;
+    this.cpuTimer = CPU_DELAY;
+    this.placed = {};
+    this.lineT = 0;
   }
 
-  _buildUI() {
-    const bg = this.add.graphics().setDepth(0);
-    bg.fillStyle(0x14142a); bg.fillRect(0, 0, W, H);
+  humanTurn() { return !this.over && (!this.vsCpu || this.turn === 1); }
 
-    this.add.text(W/2, 22, 'TIC TAC TOE', {
-      fontFamily: 'monospace', fontSize: '22px', color: '#3cc8ff',
-    }).setOrigin(0.5).setDepth(10);
+  place(r, c) {
+    if (this.over || this.board[r][c] !== null) return false;
+    const mark = this.turn;
+    this.board[r][c] = mark;
+    this.placed[`${r},${c}`] = this.t;
+    Audio.play(mark === 1 ? 'place_x' : 'place_o');
+    const line = winningLine(this.board);
+    if (line) Object.assign(this, { winner: mark, line, over: true, lineT: this.t });
+    else if (this.board.flat().every((v) => v !== null)) Object.assign(this, { winner: 0, over: true, lineT: this.t });
+    else { this.turn = -mark; this.cpuTimer = CPU_DELAY; return true; }
 
-    this.gBoard   = this.add.graphics().setDepth(2);
-    this.gMarks   = this.add.graphics().setDepth(3);
-    this.gWinLine = this.add.graphics().setDepth(4);
-
-    this.turnTxt  = this.add.text(W/2, H - 84, '', { fontFamily:'monospace', fontSize:'18px', color:'#f0f0f0' }).setOrigin(0.5).setDepth(10);
-    this.scoreTxt = this.add.text(W/2, H - 58, '', { fontFamily:'monospace', fontSize:'16px', color:'#b4f0b4' }).setOrigin(0.5).setDepth(10);
-    this.modeTxt  = this.add.text(W/2, H - 35, '', { fontFamily:'monospace', fontSize:'14px', color: '#9a9ab8' }).setOrigin(0.5).setDepth(10);
-    this.hintTxt  = this.add.text(W/2, H - 13, '', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#7a7a96',
-    }).setOrigin(0.5).setDepth(10);
-    bindHint(this, this.hintTxt,
-      'Click o tasti 1-9: gioca  |  R: riavvia  T: modalità  M/ESC: menu',
-      'Tocca una casella  |  Modalità: cambia avversario');
-    // Texts that mention keys are refreshed when switching keyboard ↔ touch
-    onInputChange(this, () => this._redrawHUD());
-
-    this._drawBoard();
-    this._redrawHUD();
-  }
-
-  _drawBoard() {
-    const g = this.gBoard;
-    g.clear();
-    g.lineStyle(3, 0x3264a0, 1);
-    for (let i = 1; i < 3; i++) {
-      g.beginPath(); g.moveTo(OFF_X + i * CELL, OFF_Y); g.lineTo(OFF_X + i * CELL, OFF_Y + CELL * 3); g.strokePath();
-      g.beginPath(); g.moveTo(OFF_X, OFF_Y + i * CELL); g.lineTo(OFF_X + CELL * 3, OFF_Y + i * CELL); g.strokePath();
-    }
-  }
-
-  _redrawMarks() {
-    const g = this.gMarks;
-    g.clear();
-    this.board.forEach((val, i) => {
-      const col = i % 3, row = Math.floor(i / 3);
-      const cx = OFF_X + col * CELL + CELL / 2;
-      const cy = OFF_Y + row * CELL + CELL / 2;
-      const r = CELL / 2 - 22;
-      if (val === 'X') {
-        g.lineStyle(5, 0xe63232, 1);
-        g.beginPath(); g.moveTo(cx - r, cy - r); g.lineTo(cx + r, cy + r); g.strokePath();
-        g.beginPath(); g.moveTo(cx + r, cy - r); g.lineTo(cx - r, cy + r); g.strokePath();
-      } else if (val === 'O') {
-        g.lineStyle(5, 0x5a8cff, 1);
-        g.strokeCircle(cx, cy, r);
+    // partita finita: aggiorna e salva il conteggio
+    this.tally[{ 1: 'x', '-1': 'o', 0: 'draw' }[this.winner]] += 1;
+    this.store.save({ tris_x: this.tally.x, tris_o: this.tally.o, tris_draw: this.tally.draw });
+    if (this.winner === 0) Audio.play('blip');
+    else if (this.vsCpu && this.winner === -1) Audio.play('lose');
+    else {
+      Audio.play('win');
+      for (const [rr, cc] of line || []) {
+        const rect = cellRect(rr, cc);
+        this.particles.burst(rect.x + CELL / 2, rect.y + CELL / 2, [mark === 1 ? NEON_RED : NEON_BLUE, WHITE], 20,
+          { speed: [60, 260], life: [0.4, 1] });
       }
-    });
+    }
+    return true;
   }
 
-  _drawWinLine() {
-    if (!this.winLine) return;
-    const [a, , c] = this.winLine;
-    const pos = (idx) => {
-      const col = idx % 3, row = Math.floor(idx / 3);
-      return [OFF_X + col * CELL + CELL / 2, OFF_Y + row * CELL + CELL / 2];
-    };
-    const [ax, ay] = pos(a);
-    const [cx, cy] = pos(c);
-    const col = this.winner === 'X' ? 0xff9090 : 0x90a8ff;
-    this.gWinLine.clear();
-    this.gWinLine.lineStyle(6, col, 0.8);
-    this.gWinLine.beginPath(); this.gWinLine.moveTo(ax, ay); this.gWinLine.lineTo(cx, cy); this.gWinLine.strokePath();
+  setLevel(level) {
+    this.level = level;
+    this.ai = GameAI.forLevel(level, -1);
+    Settings.notify(`CPU: ${LEVEL_NAMES[level]}`);
   }
 
-  _redrawHUD() {
-    const s = this.scores;
-    this.scoreTxt.setText(`X: ${s.X || 0}  O: ${s.O || 0}  Pari: ${s.draws || 0}`);
-    this.modeTxt.setText(this._modeLine());
-
-    const again = pick('R: ricomincia', 'Riavvia per giocare ancora');
-    if (this.winner) {
-      this.turnTxt.setText(`VINCE ${this.winner}! 🎉  —  ${again}`).setColor('#fac864');
-    } else if (this.drawFlag) {
-      this.turnTxt.setText(`PARI!  —  ${again}`).setColor('#c8c864');
+  // ------------------------------------------------------------- input
+  onKey(e) {
+    const code = e.code;
+    if (e.repeat && !code.startsWith('Arrow')) return;
+    if (code === 'Tab') {
+      this.vsCpu = !this.vsCpu;
+      Settings.notify(this.vsCpu ? 'MODALITÀ: VS CPU' : 'MODALITÀ: 2 GIOCATORI');
+      this.newRound(false);
+    } else if (['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].includes(code)) {
+      this.setLevel(LEVELS[Number(code.slice(-1)) - 1]);
+    } else if (code === 'KeyL') {
+      this.setLevel(LEVELS[(LEVELS.indexOf(this.level) + 1) % LEVELS.length]);
+    } else if (['Enter', 'NumpadEnter', 'Space'].includes(code)) {
+      if (this.over) this.newRound();
+      else if (this.humanTurn()) this.place(...this.cursor);
     } else {
-      const col = this.turn === 'X' ? '#e66464' : '#6496ff';
-      this.turnTxt.setText(`Turno: ${this.turn}`).setColor(col);
+      const dr = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[code] || 0;
+      const dc = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[code] || 0;
+      if (dr || dc) {
+        this.cursor = [(this.cursor[0] + dr + 3) % 3, (this.cursor[1] + dc + 3) % 3];
+        this.hover = null;
+      }
     }
   }
 
-  _modeLine() {
-    return `Modalità: ${MODE_LABEL[this.mode]}` + pick('  (T: cambia)', '');
+  cellAt(p) {
+    const c = Math.floor((p.x - OFF_X) / CELL), r = Math.floor((p.y - OFF_Y) / CELL);
+    return r >= 0 && r < 3 && c >= 0 && c < 3 ? [r, c] : null;
   }
 
-  _setupInput() {
-    this.input.on('pointerdown', (ptr) => {
-      if (this.winner || this.drawFlag || this.aiThinking) return;
-      if (this.mode !== '2P' && this.turn === 'O') return; // AI's turn
-      const col = Math.floor((ptr.x - OFF_X) / CELL);
-      const row = Math.floor((ptr.y - OFF_Y) / CELL);
-      if (col < 0 || col > 2 || row < 0 || row > 2) return;
-      const idx = row * 3 + col;
-      this._play(idx);
-    });
-
-    const kb = this.input.keyboard;
-    const restart = () => {
-      this._reset(); this._drawBoard(); this._redrawMarks(); this.gWinLine.clear(); this._redrawHUD();
-    };
-    kb.on('keydown-R', restart);
-    kb.on('keydown-T', noRepeat(() => {
-      this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
-      restart();
-    }));
-    kb.on('keydown-M',   () => this._returnToMenu());
-    kb.on('keydown-ESC', () => this._returnToMenu());
-
-    // Keyboard play: 1-9 in reading order, numeric keypad with its physical layout (7-8-9 on top)
-    const humanPlay = (idx) => {
-      if (this.winner || this.drawFlag || this.aiThinking) return;
-      if (this.mode !== '2P' && this.turn === 'O') return;
-      this._play(idx);
-    };
-    const DIGITS = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
-    const PAD_TO_CELL = [6, 7, 8, 3, 4, 5, 0, 1, 2];
-    DIGITS.forEach((d, i) => {
-      kb.on(`keydown-${d}`, () => humanPlay(i));
-      kb.on(`keydown-NUMPAD_${d}`, () => humanPlay(PAD_TO_CELL[i]));
-    });
+  onPointerMove(p) {
+    this.hover = this.cellAt(p);
+    if (this.hover) this.cursor = this.hover;
   }
 
-  _play(idx) {
-    if (this.board[idx]) return;
-    this.board[idx] = this.turn;
-    this._redrawMarks();
+  onPointerDown(p) {
+    if (this.over) { this.newRound(); return; }
+    if (!this.humanTurn()) return;
+    const cell = this.cellAt(p);
+    if (cell) { this.cursor = cell; this.place(...cell); }
+  }
 
-    // Check win
-    for (const line of WIN_LINES) {
-      const [a, b, c] = line;
-      if (this.board[a] && this.board[a] === this.board[b] && this.board[a] === this.board[c]) {
-        this.winner = this.board[a];
-        this.winLine = line;
-        this.scores[this.winner] = (this.scores[this.winner] || 0) + 1;
-        this._drawWinLine();
-        this._redrawHUD();
-        return;
+  // ------------------------------------------------------------- loop
+  tick(dt) {
+    // mossa della CPU dopo una breve "riflessione" che non blocca nulla
+    if (this.vsCpu && !this.over && this.turn === -1) {
+      this.cpuTimer -= dt;
+      if (this.cpuTimer <= 0) {
+        const move = this.ai.getBestMove(new TicTacToeState(this.board, -1));
+        if (move) this.place(...move);
+      }
+    }
+  }
+
+  draw() {
+    const t = this.t;
+    // tabellone dei punteggi
+    const left = this.vsCpu ? 'X (TU)' : 'X (G1)';
+    const right = this.vsCpu ? `O (CPU ${LEVEL_NAMES[this.level]})` : 'O (G2)';
+    this.txtLeft.setText(`${left}  ${this.tally.x}`);
+    this.txtDraw.setText(`PARI ${this.tally.draw}`);
+    this.txtRight.setText(`${this.tally.o}  ${right}`);
+
+    // griglia
+    const g = this.gGrid;
+    g.clear();
+    for (const i of [1, 2]) {
+      const x = OFF_X + i * CELL, y = OFF_Y + i * CELL;
+      for (const [color, width] of [[fromRgb(40, 60, 120), 14], [NEON_PURPLE, 5]]) {
+        g.lineStyle(width, color, 1);
+        g.lineBetween(x, OFF_Y + 8, x, OFF_Y + BOARD - 8);
+        g.lineBetween(OFF_X + 8, y, OFF_X + BOARD - 8, y);
       }
     }
 
-    // Check draw
-    if (this.board.every(v => v)) {
-      this.drawFlag = true;
-      this.scores.draws = (this.scores.draws || 0) + 1;
-      this._redrawHUD();
-      return;
+    // segni
+    const m = this.gMarks;
+    m.clear();
+    const winning = new Set((this.line || []).map(([r, c]) => `${r},${c}`));
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const mark = this.board[r][c];
+        if (mark === null) continue;
+        const rect = cellRect(r, c);
+        if (winning.has(`${r},${c}`)) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 8);
+          m.fillStyle(GOLD, (40 + 50 * pulse) / 255);
+          m.fillRoundedRect(rect.x + 5, rect.y + 5, rect.w - 10, rect.h - 10, 16);
+        }
+        drawMark(m, mark, rect, (t - (this.placed[`${r},${c}`] ?? -1)) / STROKE_TIME);
+      }
+    }
+    // anteprima al passaggio / cursore da tastiera
+    if (this.humanTurn()) {
+      const [r, c] = this.hover || this.cursor;
+      if (this.board[r][c] === null) drawMark(m, this.turn, cellRect(r, c), 1, 70 / 255);
+      const cr = cellRect(...this.cursor);
+      m.lineStyle(2, NEON_YELLOW, 1);
+      m.strokeRoundedRect(cr.x + 7, cr.y + 7, cr.w - 14, cr.h - 14, 12);
+    }
+    // linea vincente
+    if (this.line) {
+      const a = cellRect(...this.line[0]), b = cellRect(...this.line[2]);
+      const ax = a.x + CELL / 2, ay = a.y + CELL / 2, bx = b.x + CELL / 2, by = b.y + CELL / 2;
+      const p = Math.min(1, (t - this.lineT) / 0.35);
+      const ex = ax + (bx - ax) * p, ey = ay + (by - ay) * p;
+      m.lineStyle(18, GOLD, 1); m.lineBetween(ax, ay, ex, ey);
+      m.lineStyle(6, WHITE, 1); m.lineBetween(ax, ay, ex, ey);
     }
 
-    // Switch turn
-    this.turn = this.turn === 'X' ? 'O' : 'X';
-    this._redrawHUD();
-
-    // AI move — guard against _leaving (ESC pressed during AI thinking)
-    if (this.mode !== '2P' && this.turn === 'O') {
-      this.aiThinking = true;
-      const delay = this.mode === '1P' ? 300 : 150;
-      this.aiEvent = this.time.delayedCall(delay, () => {
-        this.aiEvent = null;
-        if (this._leaving) { this.aiThinking = false; return; }
-        const move = this.mode === 'AI'
-          ? bestMove([...this.board])
-          : this._randomMove();
-        this.aiThinking = false;
-        if (move !== -1) this._play(move);
-      });
+    // riga di stato
+    const pg = this.gPanel;
+    pg.clear();
+    if (this.over) {
+      let text, color;
+      if (this.winner === 0) [text, color] = ['PAREGGIO!', NEON_YELLOW];
+      else if (this.vsCpu && this.winner === 1) [text, color] = ['HAI VINTO!', NEON_GREEN];
+      else if (this.vsCpu) [text, color] = ['VINCE LA CPU!', NEON_MAGENTA];
+      else [text, color] = this.winner === 1 ? ['VINCE X!', NEON_RED] : ['VINCE O!', NEON_BLUE];
+      const bx = W / 2 - 260, by = H - 6 - 64;
+      drawPanel(pg, bx, by, 520, 64, color, 230 / 255);
+      this.txtResult.setText(text).setColor(color).setPosition(W / 2, by + 20).setVisible(true);
+      this.txtHint.setText(pick('INVIO / CLIC: NUOVA PARTITA   ESC: PAUSA', 'TOCCA PER UNA NUOVA PARTITA'))
+        .setPosition(W / 2, by + 46).setVisible(true);
+      this.txtStatus.setVisible(false);
+    } else {
+      let msg, color;
+      if (this.vsCpu && this.turn === -1) {
+        msg = `LA CPU STA PENSANDO${'.'.repeat(1 + (Math.floor(t * 4) % 3))}`;
+        color = NEON_BLUE;
+      } else {
+        msg = this.vsCpu ? 'TOCCA A TE (X)' : `TOCCA A ${this.turn === 1 ? 'X' : 'O'}`;
+        color = this.turn === 1 ? NEON_RED : NEON_BLUE;
+      }
+      this.txtStatus.setText(msg).setColor(color).setVisible(true);
+      this.txtResult.setVisible(false);
+      this.txtHint.setVisible(false);
     }
-  }
-
-  _randomMove() {
-    const empty = this.board.map((v, i) => v ? -1 : i).filter(i => i !== -1);
-    return empty.length ? empty[Math.floor(Math.random() * empty.length)] : -1;
-  }
-
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
   }
 }

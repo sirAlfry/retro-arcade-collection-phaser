@@ -103,6 +103,9 @@ const ICONS = {
   fsExit:     svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
   gamepad:    svg('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1" fill="currentColor"/><circle cx="18" cy="14" r="1" fill="currentColor"/>'),
   hide:       svg('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M4 4l16 17"/>'),
+  sound:      svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>'),
+  crt:        svg('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M6 8.5h12M6 12.5h12"/>'),
+  bulb:       svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>'),
   up:         svg('<path d="M12 6l7 10H5z"/>', true),
   down:       svg('<path d="M12 18L5 8h14z"/>', true),
   left:       svg('<path d="M6 12l10-7v14z"/>', true),
@@ -125,6 +128,7 @@ const state = {
   releases: new Set(),        // pressioni attive (per rilasciarle al cambio scena)
   listeners: new Set(),
   gestures: new Map(),        // pointerId → stato gesto sul canvas
+  gesturesSuspended: false,   // true mentre è aperto un menu
 };
 
 function readPref() { try { return localStorage.getItem(PREF_KEY); } catch { return null; } }
@@ -257,7 +261,10 @@ function buildDpad(spec) {
 
 function onGameDown(e) {
   const g = state.layout?.gestures;
-  if (!g || e.pointerType === 'mouse') return;
+  // While a menu is open the canvas taps belong to the menu, not to the game:
+  // a gesture that *starts* during a menu is never tracked (no stray rotations
+  // or moves right after tapping "RIPRENDI").
+  if (!g || e.pointerType === 'mouse' || state.gesturesSuspended) return;
   const now = performance.now();
   state.gestures.set(e.pointerId, {
     sx: e.clientX, sy: e.clientY, ax: e.clientX, ay: e.clientY,
@@ -498,6 +505,18 @@ const VirtualPad = {
 
   /** true se l'interfaccia touch è visibile (utile per adattare i testi d'aiuto). */
   get touchUI() { return state.visible; },
+
+  /** Sospende i gesti sul canvas (swipe/tap) mentre è aperto un menu. */
+  suspendGestures(on) {
+    state.gesturesSuspended = !!on;
+    if (on) state.gestures.clear();
+  },
+
+  /** Schermo intero on/off (stesso comportamento del pulsante ⛶). */
+  toggleFullscreen,
+
+  /** Rilascia tutti i tasti virtuali premuti (es. quando si apre un menu). */
+  releaseAll,
 
   /** Registra una callback chiamata quando cambia la modalità di input; restituisce la funzione per rimuoverla. */
   onChange(fn) {

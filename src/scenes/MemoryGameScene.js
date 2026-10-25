@@ -1,267 +1,223 @@
-import Phaser from '../lib/phaser.esm.min.js';
-import { useTouchLayout, bindHint, pick, createPauseMenu, SYS, onPauseKeys } from '../shared/SceneKit.js';
+/**
+ * Memory Game — trova tutte le coppie con meno mosse possibili.
+ * Porting di memory_game.py.
+ *
+ * * Tre griglie: 4x3 (6 coppie), 6x3 (9 coppie), 6x4 (12 coppie)
+ * * 12 icone disegnate a mano in pixel-art, ognuna con il suo colore
+ * * vero "flip" della carta (ruota sull'asse verticale)
+ * * si gioca con mouse, touch *oppure* tastiera (frecce + INVIO)
+ * * una mossa = un tentativo (due carte); record salvato per ogni griglia
+ */
+import ArcadeScene from '../shared/ArcadeScene.js';
+import Audio from '../shared/Audio.js';
+import { ptext } from '../shared/PixelText.js';
+import { SYS } from '../shared/SceneKit.js';
+import { getBest, recordBest } from '../core/scores.js';
+import { Stopwatch } from '../core/util.js';
+import { SIZES, ICONS, HUD_H, FLIP_SPEED, MISMATCH_DELAY, deal } from '../logic/memory.js';
+import {
+  W, WHITE, BLACK, NEON_GREEN, NEON_RED, NEON_MAGENTA, NEON_YELLOW, NEON_CYAN, fromRgb, lerpColor, css,
+} from '../core/palette.js';
 
-const W = 800, H = 600;
+const BACK = fromRgb(60, 30, 110);
+const STRIPE = fromRgb(85, 45, 150);
 
-const CARD_COLORS = [
-  0xe63232, 0x3264f0, 0x32c850, 0xdcc81e,
-  0xdc5ac8, 0x3cc8f0, 0xf08c28, 0x8c3cf0,
-];
+/** Texture di un'icona 7x7 con ombra (come icon_surface in Python). */
+function iconTexture(scene, name, scale) {
+  const key = `__mem_${name}_${scale}`;
+  if (scene.textures.exists(key)) return key;
+  const [art, color] = ICONS[name];
+  const c = document.createElement('canvas');
+  const depth = Math.max(1, Math.floor(scale / 4));
+  c.width = 7 * scale + depth; c.height = 7 * scale + depth;
+  const ctx = c.getContext('2d');
+  for (const [col, off] of [[lerpColor(color, BLACK, 0.55), depth], [color, 0]]) {
+    ctx.fillStyle = css(col);
+    art.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') ctx.fillRect(x * scale + off, y * scale + off, scale, scale); }));
+  }
+  scene.textures.addCanvas(key, c);
+  return key;
+}
 
-export default class MemoryGameScene extends Phaser.Scene {
-  constructor() { super({ key: 'MemoryGameScene' }); }
+export default class MemoryGameScene extends ArcadeScene {
+  constructor() { super('MemoryGameScene'); }
 
-  create() {
-    // Phaser reuses the scene instance: reset per-run flags here
-    this._leaving = false;
-    this.round = 0;
-    this._reset();
-    this._buildUI();
-    this._setupInput();
-    this.pauseMenu = createPauseMenu(this, {
-      items: [
-        { label: 'Riprendi',   key: 'ESC/P', action: () => this._setPaused(false) },
-        { label: 'Ricomincia', key: 'R',   action: () => this._restart() },
-        { label: 'Menu',       key: 'M',   action: () => this._returnToMenu() },
-      ],
-    });
+  touchLayout() { return { system: [SYS.pause(), SYS.restart()] }; }
 
-    // Touch: cards are tapped directly, only the system buttons are needed
-    useTouchLayout(this, { system: [SYS.pause(), SYS.restart(), SYS.menu()] });
+  async setup() {
+    const choice = await this.selectMenu('MEMORY', SIZES.map((s) => s.label), ['Scegli la dimensione della griglia'], 1);
+    if (choice === null) return;
+    this.size = SIZES[choice];
+    this.recordKey = `memory_moves_${this.size.key}`;
+    this.gCards = this.add.graphics().setDepth(1);
+    this.gOver = this.add.graphics().setDepth(3);
+    this.txtMoves = ptext(this, 14, HUD_H / 2, '', 2, NEON_CYAN, 'midleft').setDepth(10);
+    this.txtTime = ptext(this, 200, HUD_H / 2, '', 2, NEON_GREEN, 'midleft').setDepth(10);
+    this.txtPairs = ptext(this, 390, HUD_H / 2, '', 2, NEON_MAGENTA, 'midleft').setDepth(10);
+    this.txtBest = ptext(this, W - 14, HUD_H / 2, '', 2, NEON_YELLOW, 'midright').setDepth(10);
+    this.cardObjs = null;   // quelli della partita precedente sono già stati distrutti con la scena
+    this.newGame();
   }
 
-  _reset() {
-    // 4×4 grid = 16 cards = 8 pairs
-    const values = [...CARD_COLORS, ...CARD_COLORS];
-    // Shuffle
-    for (let i = values.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [values[i], values[j]] = [values[j], values[i]];
-    }
-
-    this.cards = values.map((col, i) => ({
-      col, i,
-      col_idx: i,
-      flipped: false,
-      matched: false,
-      flipAnim: 0, // 0=face-down, 1=face-up
-      animDir: 0,
-    }));
-
-    this.selected = [];   // indices of currently flipped cards (max 2)
-    this.lockInput = false;
+  newGame() {
+    this.cardObjs?.forEach(({ icon, mark }) => { icon.destroy(); mark.destroy(); });
+    this.cards = deal(this.size);
+    this.selected = [];
     this.moves = 0;
-    this.matched = 0;
-    this.paused = false;
-    this.ended = false;
-    this.elapsedMs = 0;   // counts only while playing (stops in pause / after the win)
-    this.started = false; // the clock starts with the first card
-    this.round++;         // invalidates delayed callbacks of the previous game
-  }
-
-  _buildUI() {
-    const bg = this.add.graphics().setDepth(0);
-    bg.fillStyle(0x14142a); bg.fillRect(0, 0, W, H);
-
-    this.add.text(W/2, 22, 'MEMORY GAME', {
-      fontFamily: 'monospace', fontSize: '20px', color: '#3cc8ff',
-    }).setOrigin(0.5).setDepth(10);
-
-    this.hudTxt = this.add.text(W/2, 50, '', {
-      fontFamily: 'monospace', fontSize: '15px', color: '#b4f0b4',
-    }).setOrigin(0.5).setDepth(10);
-
-    this.hintTxt = this.add.text(W/2, H - 12, '', {
-      fontFamily: 'monospace', fontSize: '13px', color: '#9a9ab8',
-    }).setOrigin(0.5).setDepth(10);
-    bindHint(this, this.hintTxt,
-      'Click: scopri  |  ESC/P: pausa  |  R: riavvia  |  M: menu',
-      'Tocca due carte per trovare le coppie');
-
-    this.gCards = this.add.graphics().setDepth(2);
-    this.cardTexts = this.cards.map((c, i) => {
-      const { cx, cy } = this._cardPos(i);
-      return this.add.text(cx, cy, '', {
-        fontFamily: 'monospace', fontSize: '18px', color: '#ffffff',
-        fontStyle: 'bold',
-      }).setOrigin(0.5).setDepth(3);
-    });
-
-    this.endTxt = this.add.text(W/2, H/2 - 30, '', {
-      fontFamily: 'monospace', fontSize: '30px', color: '#f0c850',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-    this.endSub = this.add.text(W/2, H/2 + 24, '', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#dcdcdc', align: 'center',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(20).setVisible(false);
-
-    this._redrawCards();
-    this._redrawHUD();
-  }
-
-  _cardPos(i) {
-    const CARD_W = 80, CARD_H = 90, GAP = 16;
-    const cols = 4, rows = 4;
-    const totalW = cols * CARD_W + (cols - 1) * GAP;
-    const totalH = rows * CARD_H + (rows - 1) * GAP;
-    const startX = (W - totalW) / 2;
-    const startY = (H - totalH) / 2 + 20;
-    const col = i % 4, row = Math.floor(i / 4);
-    return {
-      cx: startX + col * (CARD_W + GAP) + CARD_W / 2,
-      cy: startY + row * (CARD_H + GAP) + CARD_H / 2,
-      w: CARD_W, h: CARD_H,
-      x: startX + col * (CARD_W + GAP),
-      y: startY + row * (CARD_H + GAP),
-    };
-  }
-
-  _redrawCards() {
-    const g = this.gCards;
-    g.clear();
-
-    this.cards.forEach((card, i) => {
-      const { x, y, w, h } = this._cardPos(i);
-      const t = this.cardTexts[i];
-
-      if (card.matched) {
-        // Matched: show color dimmed
-        g.fillStyle(card.col, 0.4);
-        g.fillRoundedRect(x, y, w, h, 8);
-        g.lineStyle(2, card.col, 0.6);
-        g.strokeRoundedRect(x, y, w, h, 8);
-        t.setText('✓').setColor('#' + card.col.toString(16).padStart(6, '0'));
-      } else if (card.flipped) {
-        // Flipped: show color
-        g.fillStyle(card.col);
-        g.fillRoundedRect(x, y, w, h, 8);
-        g.lineStyle(2, 0xffffff, 0.4);
-        g.strokeRoundedRect(x, y, w, h, 8);
-        // Color name digit
-        t.setText(String(CARD_COLORS.indexOf(card.col) + 1)).setColor('#ffffff');
-      } else {
-        // Face down
-        g.fillStyle(0x1e1e40);
-        g.fillRoundedRect(x, y, w, h, 8);
-        g.lineStyle(2, 0x3c3c78, 1);
-        g.strokeRoundedRect(x, y, w, h, 8);
-        // Pattern
-        g.lineStyle(1, 0x2a2a60, 1);
-        g.beginPath(); g.moveTo(x + 10, y + 10); g.lineTo(x + w - 10, y + h - 10); g.strokePath();
-        g.beginPath(); g.moveTo(x + w - 10, y + 10); g.lineTo(x + 10, y + h - 10); g.strokePath();
-        t.setText('?').setColor('#3c3c78');
-      }
+    this.streak = 0;
+    this.mismatchTimer = 0;
+    this.cursor = 0;
+    this.timer = new Stopwatch();
+    this.timer.running = false;
+    this.best = getBest(this.store, this.recordKey);
+    this.won = 0;
+    this.cardObjs = this.cards.map((card) => {
+      const scale = Math.max(2, Math.floor(card.rect.w / 11));
+      const cx = card.rect.x + card.rect.w / 2, cy = card.rect.y + card.rect.h / 2;
+      return {
+        icon: this.add.image(cx, cy, iconTexture(this, card.icon, scale)).setDepth(2),
+        mark: ptext(this, cx, cy, '?', Math.max(2, Math.floor(card.rect.w / 28)), NEON_MAGENTA, 'center').setDepth(2),
+      };
     });
   }
 
-  _redrawHUD() {
-    const elapsed = Math.floor(this.elapsedMs / 1000);
-    this.hudTxt.setText(`Mosse: ${this.moves}  |  Coppie: ${this.matched}/8  |  Tempo: ${elapsed}s`);
-  }
-
-  _setupInput() {
-    this.input.on('pointerdown', (ptr) => {
-      if (this.lockInput || this.paused || this.ended) return;
-      for (let i = 0; i < 16; i++) {
-        const { x, y, w, h } = this._cardPos(i);
-        const card = this.cards[i];
-        if (ptr.x >= x && ptr.x <= x+w && ptr.y >= y && ptr.y <= y+h) {
-          if (card.flipped || card.matched) return;
-          if (this.selected.includes(i)) return;
-          card.flipped = true;
-          this.started = true;
-          this.selected.push(i);
-          this._redrawCards();
-          if (this.selected.length === 2) {
-            this.moves++;
-            this._checkMatch();
-          }
-          break;
-        }
-      }
-    });
-
-    const kb = this.input.keyboard;
-    onPauseKeys(this, (e) => {
-      // On the end screen there is nothing to pause: ESC means "exit" → back to the menu
-      if (this.ended) { if (e?.keyCode === 27) this._returnToMenu(); return; }
-      this._setPaused(!this.paused);
-    });
-    kb.on('keydown-R', () => this._restart());
-    kb.on('keydown-M', () => this._returnToMenu());
-  }
-
-  _setPaused(on) {
-    this.paused = on;
-    if (on) this.pauseMenu.show(); else this.pauseMenu.hide();
-  }
-
-  autoPause() {
-    if (!this.ended && !this.paused && !this._leaving) this._setPaused(true);
-  }
-
-  _restart() {
-    this._reset();
-    this.pauseMenu.hide();
-    this._redrawCards();
-    this._redrawHUD();
-    this.endTxt.setVisible(false);
-    this.endSub.setVisible(false);
-  }
-
-  _checkMatch() {
+  flipCard(index) {
+    if (this.mismatchTimer > 0 || this.selected.length >= 2) return;
+    const card = this.cards[index];
+    if (card.faceUp || card.matched) return;
+    card.faceUp = true;
+    this.selected.push(card);
+    this.timer.running = true;
+    Audio.play('flip');
+    if (this.selected.length < 2) return;
+    this.moves += 1;
     const [a, b] = this.selected;
-    const round = this.round;
-    // Input is locked in BOTH cases: a third card can never be flipped while
-    // the pair is being resolved (it used to stay face-up forever).
-    this.lockInput = true;
-    if (this.cards[a].col === this.cards[b].col) {
-      // Match!
-      this.time.delayedCall(400, () => {
-        if (round !== this.round) return;   // the game was restarted meanwhile
-        this.lockInput = false;
-        this.cards[a].matched = true;
-        this.cards[b].matched = true;
-        this.matched++;
-        this.selected = [];
-        this._redrawCards();
-        this._redrawHUD();
-        if (this.matched === 8) this._win();
-      });
+    if (a.icon === b.icon) {
+      a.matched = b.matched = true;
+      a.glow = b.glow = 0.6;
+      this.selected = [];
+      this.streak += 1;
+      Audio.play('match');
+      for (const c of [a, b]) {
+        this.particles.burst(c.rect.x + c.rect.w / 2, c.rect.y + c.rect.h / 2, [ICONS[c.icon][1], WHITE], 16,
+          { speed: [60, 220], life: [0.3, 0.7] });
+      }
+      if (this.streak >= 2) this.popups.add(`COMBO X${this.streak}!`, b.rect.x + b.rect.w / 2, b.rect.y, NEON_YELLOW, 0.9);
     } else {
-      // No match - flip back after delay
-      this.time.delayedCall(900, () => {
-        if (round !== this.round) return;   // the game was restarted meanwhile
-        this.cards[a].flipped = false;
-        this.cards[b].flipped = false;
+      this.mismatchTimer = MISMATCH_DELAY;
+      a.wrong = b.wrong = true;
+      this.streak = 0;
+    }
+  }
+
+  onKey(e) {
+    const n = this.cards.length, cols = this.size.cols;
+    switch (e.code) {
+      case 'ArrowLeft': case 'KeyA': this.cursor = (this.cursor - 1 + n) % n; break;
+      case 'ArrowRight': case 'KeyD': this.cursor = (this.cursor + 1) % n; break;
+      case 'ArrowUp': case 'KeyW': this.cursor = (this.cursor - cols + n) % n; break;
+      case 'ArrowDown': case 'KeyS': this.cursor = (this.cursor + cols) % n; break;
+      case 'Enter': case 'NumpadEnter': case 'Space': if (!e.repeat) this.flipCard(this.cursor); break;
+      default: break;
+    }
+  }
+
+  cardAt(p) {
+    return this.cards.findIndex(({ rect: r }) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h);
+  }
+
+  onPointerMove(p) { const i = this.cardAt(p); if (i >= 0) this.cursor = i; }
+  onPointerDown(p) { const i = this.cardAt(p); if (i >= 0) { this.cursor = i; this.flipCard(i); } }
+
+  tick(dt) {
+    for (const card of this.cards) {   // animazioni e pausa dopo un errore
+      const target = card.faceUp || card.matched ? 1 : 0;
+      if (card.flip < target) card.flip = Math.min(target, card.flip + FLIP_SPEED * dt);
+      else if (card.flip > target) card.flip = Math.max(target, card.flip - FLIP_SPEED * dt);
+      card.glow = Math.max(0, card.glow - dt);
+    }
+    if (this.mismatchTimer > 0) {
+      this.mismatchTimer -= dt;
+      if (this.mismatchTimer <= 0) {
+        for (const card of this.selected) { card.faceUp = false; card.wrong = false; }
         this.selected = [];
-        this.lockInput = false;
-        this._redrawCards();
-        this._redrawHUD();
-      });
+        Audio.play('error', 0.5);
+      }
+    }
+    this.timer.update(dt);
+    if (this.won > 0) {
+      this.won -= dt;
+      if (this.won <= 0) this.finish();
+    } else if (this.cards.every((c) => c.matched && c.flip >= 1)) {
+      this.timer.stop();
+      this.won = 0.5;
     }
   }
 
-  _win() {
-    this.ended = true;
-    const elapsed = Math.floor(this.elapsedMs / 1000);
-    this.endTxt.setText('🎉 HAI VINTO!').setVisible(true);
-    this.endSub.setText(`Mosse: ${this.moves}  Tempo: ${elapsed}s\n\n` +
-      pick('R: rigioca   M/ESC: menu', 'Riavvia o torna al Menu con i pulsanti')).setVisible(true);
+  finish() {
+    const newRecord = recordBest(this.store, this.recordKey, this.moves, true);
+    const best = getBest(this.store, this.recordKey, this.moves);
+    this.endScreen('HAI VINTO!', [
+      `Mosse: ${this.moves} (minimo possibile: ${this.cards.length / 2})   Tempo: ${this.timer}`,
+      `Record (${this.size.label.split(' ')[0].toLowerCase()}): ${best} mosse`,
+    ], { newRecord, win: true });
   }
 
-  _returnToMenu() {
-    if (this._leaving) return;
-    this._leaving = true;
-    this.cameras.main.fadeOut(200, 0, 0, 0);
-    this.time.delayedCall(220, () => this.scene.start('LauncherScene'));
-  }
-
-  update(time, delta) {
-    if (this.started && !this.paused && !this.ended) {
-      this.elapsedMs += delta;
-      this._redrawHUD();
+  drawBackStripes(g, x, y, w, h, step) {
+    g.lineStyle(3, STRIPE, 1);
+    for (let k = -h; k < w; k += step) {
+      const x0 = x + k;
+      const s0 = Math.max(0, x - x0), s1 = Math.min(h, x + w - x0);   // ritaglio dentro la carta
+      if (s1 > s0) g.lineBetween(x0 + s0, y + s0, x0 + s1, y + s1);
     }
+  }
+
+  draw() {
+    const g = this.gCards, o = this.gOver;
+    g.clear(); o.clear();
+    this.cards.forEach((card, i) => {
+      const r = card.rect;
+      const { icon, mark } = this.cardObjs[i];
+      const width = Math.max(2, Math.round(r.w * Math.abs(Math.cos(card.flip * Math.PI))));
+      const face = card.flip > 0.5;
+      const bx = r.x + (r.w - width) / 2;
+      const rad = Math.min(10, width / 2);
+      g.fillStyle(fromRgb(4, 2, 12), 1); g.fillRoundedRect(bx + 4, r.y + 5, width, r.h, rad);
+      if (face) {
+        const border = card.matched ? NEON_GREEN : (card.wrong ? NEON_RED : fromRgb(90, 90, 130));
+        g.fillStyle(fromRgb(232, 232, 244), 1); g.fillRoundedRect(bx, r.y, width, r.h, rad);
+        g.lineStyle(3, border, 1); g.strokeRoundedRect(bx + 1.5, r.y + 1.5, width - 3, r.h - 3, rad);
+        icon.setVisible(true);
+        icon.setScale(Math.min(1, Math.max(0.01, (width - 4) / icon.frame.width)), 1);
+        mark.setVisible(false);
+        if (card.matched) { o.fillStyle(fromRgb(10, 40, 20), 70 / 255); o.fillRoundedRect(bx, r.y, width, r.h, rad); }
+      } else {
+        g.fillStyle(BACK, 1); g.fillRoundedRect(bx, r.y, width, r.h, rad);
+        const iw = width - 12, ih = r.h - 12;
+        if (iw > 4) {
+          this.drawBackStripes(g, bx + 6, r.y + 6, iw, ih, 12);
+          const cw = iw - r.w / 2.2, ch = ih - r.h / 2.2;
+          if (cw > 0) { g.fillStyle(BACK, 1); g.fillRoundedRect(bx + (width - cw) / 2, r.y + (r.h - ch) / 2, cw, ch, Math.min(6, cw / 2)); }
+        }
+        g.lineStyle(2, NEON_MAGENTA, 1); g.strokeRoundedRect(bx + 1, r.y + 1, width - 2, r.h - 2, rad);
+        icon.setVisible(false);
+        mark.setVisible(iw > r.w / 2);
+      }
+      if (card.glow > 0) {
+        o.lineStyle(4, NEON_GREEN, (160 * card.glow) / 255);
+        o.strokeRoundedRect(r.x - 10, r.y - 10, r.w + 20, r.h + 20, 14);
+      }
+      if (i === this.cursor) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.t * 6);
+        o.lineStyle(3, lerpColor(NEON_YELLOW, WHITE, pulse), 1);
+        o.strokeRoundedRect(r.x - 5, r.y - 5, r.w + 10, r.h + 10, 13);
+      }
+    });
+    const total = this.cards.length / 2;
+    const done = this.cards.filter((c) => c.matched).length / 2;
+    this.txtMoves.setText(`MOSSE ${this.moves}`);
+    this.txtTime.setText(`TEMPO ${this.timer}`);
+    this.txtPairs.setText(`COPPIE ${done}/${total}`);
+    this.txtBest.setText(`RECORD ${this.best || '--'}`);
   }
 }
