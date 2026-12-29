@@ -1,5 +1,7 @@
 # 🕹️ Retro Arcade Collection — Phaser 4
 
+> 🇬🇧 **In short:** nine classic arcade games in JavaScript and Phaser 4, playable in the browser on desktop and mobile, even offline. Synthwave launcher, chiptune audio generated in code and an unbeatable Tic Tac Toe AI. **[Play now](https://siralfry.github.io/retro-arcade-collection-phaser/)**
+
 > Nove minigiochi arcade classici in **JavaScript + Phaser 4**, con un launcher synthwave, audio chiptune sintetizzato in tempo reale e zero file di risorse obbligatori. È l'edizione web della [versione Python/Pygame](https://github.com/sirAlfry/retro-arcade-collection), allineata alla sua **v3.0.0**, e si gioca da **PC, tablet e smartphone**.
 
 <p align="center">
