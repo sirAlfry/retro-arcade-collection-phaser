@@ -7,16 +7,18 @@
  * - SYS:              pulsanti di sistema pronti (pausa, riavvia, modalità…)
  */
 import VirtualPad from '../ui/VirtualPad.js';
+import { tr, lang } from '../core/i18n.js';
 
 /** Pulsanti di sistema riutilizzabili nei layout touch. */
 export const SYS = {
-  pause:   (key = 'Escape') => ({ icon: 'pause',   label: 'Pausa',    key }),
-  restart: (key = 'KeyR')   => ({ icon: 'restart', label: 'Riavvia',  key }),
+  pause:   (key = 'Escape') => ({ icon: 'pause',   label: tr('Pausa'),    key }),
+  restart: (key = 'KeyR')   => ({ icon: 'restart', label: tr('Riavvia'),  key }),
   menu:    (key = 'KeyM')   => ({ icon: 'menu',    label: 'Menu',     key }),
-  mode:    (key = 'Tab')    => ({ icon: 'swap',    label: 'Modalità', key }),
-  info:    (key = 'KeyC')   => ({ icon: 'info',    label: 'Crediti',  key }),
-  sound:   (key = 'KeyM')   => ({ icon: 'sound',   label: 'Audio',    key }),
+  mode:    (key = 'Tab')    => ({ icon: 'swap',    label: tr('Modalità'), key }),
+  info:    (key = 'KeyC')   => ({ icon: 'info',    label: tr('Crediti'),  key }),
+  sound:   (key = 'KeyM')   => ({ icon: 'sound',   label: tr('Audio'),    key }),
   crt:     (key = 'KeyV')   => ({ icon: 'crt',     label: 'CRT',      key }),
+  lang:    (key = 'KeyL')   => ({ label: lang === 'it' ? 'EN' : 'IT', key }),
 };
 
 /**

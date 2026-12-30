@@ -32,7 +32,8 @@
 - 📱 **Multi-dispositivo**: tastiera e mouse su PC, **gamepad virtuale + gesti touch** su smartphone e tablet, layout verticale e orizzontale, **multi-touch** (Pong in due sullo stesso tablet)
 - 📲 **Installabile come app** (PWA): icona nella home, schermo intero e gioco **offline**
 - 🖥️ **Schermo intero** (F11) e **screenshot PNG** (F9), pausa automatica quando cambi scheda
-- ✅ **73 test automatici** sulla logica (Node, niente browser) + **smoke test** che gioca davvero tutti i giochi in Chromium, lint con ESLint
+- 🌍 **Italiano e inglese**: segue la lingua del browser, `L` nel launcher per cambiarla
+- ✅ **77 test automatici** sulla logica (Node, niente browser) + **smoke test** che gioca davvero tutti i giochi in Chromium, lint con ESLint
 - 🌐 **Zero installazione per giocare**: basta un server HTTP statico e un browser moderno, nessun bundler
 
 ## 🖼️ Screenshot
@@ -142,6 +143,7 @@ Il gamepad virtuale si mostra **da solo** quando tocchi lo schermo e si nasconde
 | `C` | Pulsante *Crediti* | Crediti (chiudi con `ESC`, `C` o un tocco) |
 | `M` | Pulsante *Audio* | Audio on/off |
 | `V` | Pulsante *CRT* | Filtro CRT on/off |
+| `L` (launcher) | Pulsante *EN* / *IT* | Cambia lingua |
 
 ### Ovunque
 
@@ -203,6 +205,7 @@ retro-arcade-collection-phaser/
 │   ├── main.js                 # Configurazione di Phaser + elenco delle scene
 │   ├── lib/phaser.esm.min.js   # Phaser 4.1.0 (copia locale, nessun CDN)
 │   ├── core/                   # Moduli "puri" (niente Phaser): testabili con Node
+│   │   ├── i18n.js             #   lingua dell'interfaccia e testi in inglese
 │   │   ├── palette.js          #   palette neon e costanti dello schermo
 │   │   ├── pixelFont.js        #   font bitmap 5x7
 │   │   ├── sfx.js              #   ricette e sintetizzatore chiptune
@@ -279,7 +282,7 @@ Utile se mantieni entrambe le versioni: ogni modulo Python ha il suo gemello Jav
 ## ✅ Test e qualità del codice
 
 ```bash
-npm test                 # 73 test sulla logica, ~2 secondi, nessun browser
+npm test                 # 77 test sulla logica, ~2 secondi, nessun browser
 npm run lint             # ESLint
 npm run test:smoke       # gioca davvero i 9 giochi in Chromium senza finestra
 npm run screenshots      # come sopra + rigenera le immagini in docs/screenshots

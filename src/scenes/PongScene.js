@@ -18,12 +18,13 @@ import { SYS } from '../shared/SceneKit.js';
 import { getBest } from '../core/scores.js';
 import { PONG, AI_LEVELS, predictY } from '../logic/arcade.js';
 import { W, H, WHITE, TEXT_DIM, NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, fromRgb } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const {
   TOP, BOTTOM, PADDLE_W, PADDLE_H, PADDLE_X_MARGIN, PADDLE_SPEED, BALL_R, BALL_START_SPEED, BALL_MAX_SPEED,
   SPEEDUP, MAX_BOUNCE_ANGLE, WIN_SCORE, SERVE_DELAY,
 } = PONG;
-const MODES = ['1 GIOCATORE · FACILE', '1 GIOCATORE · MEDIO', '1 GIOCATORE · DIFFICILE', '2 GIOCATORI'];
+const MODES = [tr('1 GIOCATORE · FACILE'), tr('1 GIOCATORE · MEDIO'), tr('1 GIOCATORE · DIFFICILE'), tr('2 GIOCATORI')];
 const TRAIL = 12;
 
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -59,7 +60,7 @@ export default class PongScene extends ArcadeScene {
   touchLayout() { return { system: [SYS.pause(), SYS.restart()] }; }
 
   async setup() {
-    const choice = await this.selectMenu('PONG', MODES, ['Scegli la modalità di gioco'], 1);
+    const choice = await this.selectMenu('PONG', MODES, [tr('Scegli la modalità di gioco')], 1);
     if (choice === null) return;
     this.mode = choice;
     this.vsCpu = choice < 3;
@@ -74,9 +75,9 @@ export default class PongScene extends ArcadeScene {
 
     this.scoreL = ptext(this, W / 2 - 60, 30, '0', 6, NEON_CYAN, 'midtop').setDepth(1);
     this.scoreR = ptext(this, W / 2 + 60, 30, '0', 6, NEON_MAGENTA, 'midtop').setDepth(1);
-    ptext(this, W / 2 - 110, 40, this.vsCpu ? 'TU' : 'G1', 2, TEXT_DIM, 'topright').setDepth(1);
-    ptext(this, W / 2 + 110, 40, this.vsCpu ? `CPU ${['FACILE', 'MEDIO', 'DIFFICILE'][choice]}` : 'G2', 2, TEXT_DIM).setDepth(1);
-    this.txtReady = ptext(this, W / 2, H / 2 + 60, 'PRONTI!', 3, NEON_YELLOW, 'center').setDepth(5);
+    ptext(this, W / 2 - 110, 40, this.vsCpu ? tr('TU') : tr('G1'), 2, TEXT_DIM, 'topright').setDepth(1);
+    ptext(this, W / 2 + 110, 40, this.vsCpu ? `CPU ${[tr('FACILE'), tr('MEDIO'), tr('DIFFICILE')][choice]}` : tr('G2'), 2, TEXT_DIM).setDepth(1);
+    this.txtReady = ptext(this, W / 2, H / 2 + 60, tr('PRONTI!'), 3, NEON_YELLOW, 'center').setDepth(5);
     this.g = this.add.graphics().setDepth(2);
     this.pointers = new Map();   // dito/mouse -> metà campo (multi-touch)
     this.newGame();
@@ -192,13 +193,13 @@ export default class PongScene extends ArcadeScene {
       const leftWon = this.score[0] > this.score[1];
       let title, lines;
       if (this.vsCpu) {
-        title = leftWon ? 'HAI VINTO!' : 'HAI PERSO!';
+        title = leftWon ? tr('HAI VINTO!') : tr('HAI PERSO!');
         if (leftWon) this.store.save({ pong_wins: (getBest(this.store, 'pong_wins', 0) || 0) + 1 });
-        lines = [`Punteggio finale: ${this.score[0]} - ${this.score[1]}`,
-          `Vittorie contro la CPU: ${getBest(this.store, 'pong_wins', 0) || 0}`];
+        lines = [tr`Punteggio finale: ${this.score[0]} - ${this.score[1]}`,
+          tr`Vittorie contro la CPU: ${getBest(this.store, 'pong_wins', 0) || 0}`];
       } else {
-        title = leftWon ? 'VINCE G1!' : 'VINCE G2!';
-        lines = [`Punteggio finale: ${this.score[0]} - ${this.score[1]}`];
+        title = leftWon ? tr('VINCE G1!') : tr('VINCE G2!');
+        lines = [tr`Punteggio finale: ${this.score[0]} - ${this.score[1]}`];
       }
       this.endScreen(title, lines, { win: leftWon || !this.vsCpu });
     }

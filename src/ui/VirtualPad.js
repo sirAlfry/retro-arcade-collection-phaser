@@ -21,6 +21,7 @@
  *       'repeat' → come 'tap' ma ripete tenendo premuto (delay/rate in ms)
  *       'hold'   → keydown alla pressione, keyup al rilascio (per i giochi che leggono key.isDown)
  */
+import { tr } from '../core/i18n.js';
 
 // ─── Tastiera sintetica ────────────────────────────────────────────────────────
 
@@ -202,7 +203,7 @@ function buildDpad(spec) {
   const axis = spec.axis || 'both';
   const pad = h('div', `dpad axis-${axis}`);
   pad.setAttribute('role', 'group');
-  pad.setAttribute('aria-label', 'Croce direzionale');
+  pad.setAttribute('aria-label', tr('Croce direzionale'));
   const dirs = axis === 'x' ? ['left', 'right'] : axis === 'y' ? ['up', 'down'] : ['up', 'down', 'left', 'right'];
   const arrows = {};
   dirs.forEach((d) => {
@@ -381,7 +382,7 @@ function utilButtons() {
   const list = [];
   if (fsSupported()) {
     list.push(bindActionButton(
-      makeButton('sys util', { icon: fsElement() ? 'fsExit' : 'fullscreen', label: 'Schermo intero' }),
+      makeButton('sys util', { icon: fsElement() ? 'fsExit' : 'fullscreen', label: tr('Schermo intero') }),
       toggleFullscreen));
   }
   return list;
@@ -410,13 +411,13 @@ function render() {
   // Utilità: schermo intero + nascondi pad
   el.util.replaceChildren(
     ...utilButtons(),
-    bindActionButton(makeButton('sys util', { icon: 'hide', label: 'Nascondi controlli' }), togglePad),
+    bindActionButton(makeButton('sys util', { icon: 'hide', label: tr('Nascondi controlli') }), togglePad),
   );
 
   // Pulsanti flottanti quando il pad è nascosto
   const fab = [...utilButtons()];
   if (state.touchCapable || !state.auto) {
-    fab.push(bindActionButton(makeButton('sys util', { icon: 'gamepad', label: 'Mostra controlli touch' }), togglePad));
+    fab.push(bindActionButton(makeButton('sys util', { icon: 'gamepad', label: tr('Mostra controlli touch') }), togglePad));
   }
   el.fab.replaceChildren(...fab);
   el.fab.hidden = state.visible || fab.length === 0;

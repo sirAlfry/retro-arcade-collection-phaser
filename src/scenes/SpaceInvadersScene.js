@@ -25,6 +25,7 @@ import {
 import {
   W, H, WHITE, NEON_CYAN, NEON_RED, NEON_GREEN, NEON_YELLOW, NEON_ORANGE, fromRgb,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const HUD_H = 40;
 const GROUND_Y = H - 26;
@@ -62,7 +63,7 @@ export default class SpaceInvadersScene extends ArcadeScene {
     return {
       system: [SYS.pause(), SYS.restart()],
       dpad: { left: 'ArrowLeft', right: 'ArrowRight', axis: 'x', mode: 'hold' },
-      actions: [{ icon: 'fire', label: 'Fuoco', key: 'Space', mode: 'hold', big: true }],
+      actions: [{ icon: 'fire', label: tr('Fuoco'), key: 'Space', mode: 'hold', big: true }],
     };
   }
 
@@ -302,7 +303,7 @@ export default class SpaceInvadersScene extends ArcadeScene {
     if (!this.alive.length) {
       this.score += 100 * this.level;
       Audio.play('levelup');
-      this.popups.add(`ONDATA SUPERATA! +${100 * this.level}`, W / 2, H / 2, NEON_GREEN, 1.4, 3);
+      this.popups.add(tr`ONDATA SUPERATA! +${100 * this.level}`, W / 2, H / 2, NEON_GREEN, 1.4, 3);
       this.nextWave();
     }
     return null;
@@ -314,7 +315,7 @@ export default class SpaceInvadersScene extends ArcadeScene {
       if (this.dying <= 0) {
         const newRecord = recordBest(this.store, 'space_invaders', this.score);
         this.best = Math.max(this.best, this.score);
-        this.endScreen('GAME OVER', [`Punteggio: ${this.score}   Ondata: ${this.level}`, `Record: ${this.best}`], { newRecord });
+        this.endScreen('GAME OVER', [tr`Punteggio: ${this.score}   Ondata: ${this.level}`, tr`Record: ${this.best}`], { newRecord });
       }
       return;
     }
@@ -378,11 +379,11 @@ export default class SpaceInvadersScene extends ArcadeScene {
     const blink = this.invulnerable <= 0 || Math.floor(this.invulnerable * 10) % 2 === 0;
     this.playerImg.setVisible(this.lives > 0 && blink).setX(Math.round(this.playerX));
     // HUD
-    this.txtScore.setText(`PUNTI ${this.score}`);
-    this.txtBest.setText(`RECORD ${Math.max(this.best, this.score)}`);
-    this.txtWave.setText(`ONDATA ${this.level}`);
+    this.txtScore.setText(tr`PUNTI ${this.score}`);
+    this.txtBest.setText(tr`RECORD ${Math.max(this.best, this.score)}`);
+    this.txtWave.setText(tr`ONDATA ${this.level}`);
     this.txtLives.setText('♥'.repeat(Math.max(0, this.lives)));
-    this.txtBanner.setText(`ONDATA ${this.level}`).setVisible(this.banner > 0);
+    this.txtBanner.setText(tr`ONDATA ${this.level}`).setVisible(this.banner > 0);
   }
 }
 

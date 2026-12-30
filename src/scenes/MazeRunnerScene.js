@@ -21,6 +21,7 @@ import { DIFFICULTIES, generateMaze, shortestPath } from '../logic/maze.js';
 import {
   W, H, WHITE, TEXT_DIM, NEON_CYAN, NEON_GREEN, NEON_YELLOW, css, fromRgb, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const HUD_H = 44;
 const REPEAT_DELAY = 0.17;
@@ -61,14 +62,14 @@ export default class MazeRunnerScene extends ArcadeScene {
     return {
       system: [SYS.pause(), SYS.restart()],
       dpad: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', mode: 'hold' },
-      actions: [{ icon: 'bulb', label: 'Aiuto', key: 'KeyH', big: true }],
+      actions: [{ icon: 'bulb', label: tr('Aiuto'), key: 'KeyH', big: true }],
       gestures: { swipe: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }, step: 34 },
     };
   }
 
   async setup() {
-    const choice = await this.selectMenu('MAZE RUNNER', DIFFICULTIES.map((d) => d.label),
-      ['Scegli la dimensione del labirinto'], 1);
+    const choice = await this.selectMenu('MAZE RUNNER', DIFFICULTIES.map((d) => tr(d.label)),
+      [tr('Scegli la dimensione del labirinto')], 1);
     if (choice === null) return;
     this.diff = DIFFICULTIES[choice];
     this.recordKey = `maze_time_${this.diff.key}`;
@@ -84,7 +85,7 @@ export default class MazeRunnerScene extends ArcadeScene {
     this.txtMoves = ptext(this, 230, HUD_H / 2, '', 2, NEON_GREEN, 'midleft').setDepth(10);
     this.txtBest = ptext(this, 400, HUD_H / 2, '', 2, NEON_YELLOW, 'midleft').setDepth(10);
     this.txtHelp = ptext(this, W - 14, HUD_H / 2, '', 2, TEXT_DIM, 'midright').setDepth(10);
-    this.txtGoal = ptext(this, W / 2, H - 14, "RAGGIUNGI L'USCITA VERDE!", 2, WHITE, 'center').setDepth(10);
+    this.txtGoal = ptext(this, W / 2, H - 14, tr("RAGGIUNGI L'USCITA VERDE!"), 2, WHITE, 'center').setDepth(10);
     this.newGame();
   }
 
@@ -150,7 +151,7 @@ export default class MazeRunnerScene extends ArcadeScene {
       this.hints += 1;
       this.timer.elapsed += HINT_PENALTY;
       Audio.play('powerup');
-      Settings.notify(`+${HINT_PENALTY} SECONDI`);
+      Settings.notify(tr`+${HINT_PENALTY} SECONDI`);
     }
   }
 
@@ -184,9 +185,9 @@ export default class MazeRunnerScene extends ArcadeScene {
     const elapsed = Math.round(this.timer.elapsed * 10) / 10;
     const newRecord = recordBest(this.store, this.recordKey, elapsed, true);
     const best = getBest(this.store, this.recordKey, elapsed);
-    this.endScreen('USCITA TROVATA!', [
-      `Tempo: ${formatTime(elapsed)}   Mosse: ${this.moves}   Aiuti: ${this.hints}`,
-      `Record (${this.diff.label.split(' ')[0].toLowerCase()}): ${formatTime(best)}`,
+    this.endScreen(tr('USCITA TROVATA!'), [
+      tr`Tempo: ${formatTime(elapsed)}   Mosse: ${this.moves}   Aiuti: ${this.hints}`,
+      tr`Record (${tr(this.diff.label).split(' ')[0].toLowerCase()}): ${formatTime(best)}`,
     ], { newRecord, win: true });
   }
 
@@ -239,10 +240,10 @@ export default class MazeRunnerScene extends ArcadeScene {
     const hb = this.gHudBg;
     hb.clear();
     if (this.diff.dark) { hb.fillStyle(0x000000, 1); hb.fillRect(0, 0, W, HUD_H); }
-    this.txtTime.setText(`TEMPO ${formatTime(this.timer.elapsed)}`);
-    this.txtMoves.setText(`MOSSE ${this.moves}`);
-    this.txtBest.setText(`RECORD ${this.bestTime ? formatTime(this.bestTime) : '--:--'}`);
-    this.txtHelp.setText(pick('H AIUTO', 'AIUTO: +10 S'));
+    this.txtTime.setText(tr`TEMPO ${formatTime(this.timer.elapsed)}`);
+    this.txtMoves.setText(tr`MOSSE ${this.moves}`);
+    this.txtBest.setText(tr`RECORD ${this.bestTime ? formatTime(this.bestTime) : '--:--'}`);
+    this.txtHelp.setText(pick(tr('H AIUTO'), tr('AIUTO: +10 S')));
     this.txtGoal.setVisible(!this.timer.running && this.moves === 0);
   }
 }

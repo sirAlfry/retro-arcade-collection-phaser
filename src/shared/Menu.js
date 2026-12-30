@@ -25,6 +25,7 @@ import { drawPanel } from './Draw.js';
 import {
   W, H, BG, WHITE, TEXT_DIM, NEON_CYAN, NEON_YELLOW, css, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const CONFIRM = new Set(['Enter', 'NumpadEnter', 'Space']);
 const UP = new Set(['ArrowUp', 'KeyW']);
@@ -118,8 +119,8 @@ export function openMenu(scene, {
 
     const hint = add(ptext(scene, W / 2, py + panelH - 22, '', 1, TEXT_DIM, 'center')).setDepth(depth + 1);
     const hintText = () => (VirtualPad.touchUI
-      ? `TOCCA UN'OPZIONE${cancelValue !== null ? '   PAUSA: INDIETRO' : ''}`
-      : `↑↓ SCEGLI   INVIO CONFERMA${cancelValue !== null ? '   ESC INDIETRO' : ''}`);
+      ? tr`TOCCA UN'OPZIONE${cancelValue !== null ? tr('   PAUSA: INDIETRO') : ''}`
+      : tr`↑↓ SCEGLI   INVIO CONFERMA${cancelValue !== null ? tr('   ESC INDIETRO') : ''}`);
 
     function refresh() {
       highlight.clear();

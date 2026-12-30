@@ -1,6 +1,7 @@
 // Pong, Breakout, Space Invaders e catalogo dei giochi.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { translate } from '../src/core/i18n.js';
 import { existsSync } from 'node:fs';
 import {
   predictY, circleHitsRect, buildBricks, LEVELS, BREAKOUT, Bunker, SPRITES, BUNKER_ART,
@@ -69,7 +70,7 @@ test('il catalogo è coerente', () => {
   const scores = { tris_x: 2, snake: 10, tetris: 5, pong_wins: 1, breakout: 9, space_invaders: 7,
     maze_time_medium: 75, memory_moves_normal: 12, puzzle15_moves: 80, puzzle15_time: 61 };
   for (const g of GAMES) assert.equal(typeof g.record(scores), 'string', g.name);
-  assert.equal(GAMES[6].record(scores), 'RECORD 1:15 (MEDIO)');
+  assert.equal(GAMES[6].record(scores), translate('RECORD {0} ({1})', ['1:15', translate('MEDIO')]));
 });
 
 test('il service worker mette in cache tutti i file del gioco (versione offline)', async () => {

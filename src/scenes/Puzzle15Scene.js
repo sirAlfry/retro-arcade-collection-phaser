@@ -18,6 +18,7 @@ import { SIZE, shuffled, isSolved, slide, push } from '../logic/puzzle15.js';
 import {
   W, H, BG, WHITE, BLACK, NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, NEON_GREEN, fromRgb, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const HUD_H = 44;
 const TILE = 110;
@@ -123,9 +124,9 @@ export default class Puzzle15Scene extends ArcadeScene {
     const recTime = recordBest(this.store, 'puzzle15_time', seconds, true);
     const bestMoves = getBest(this.store, 'puzzle15_moves', this.moves);
     const bestTime = getBest(this.store, 'puzzle15_time', seconds);
-    this.endScreen('COMPLETATO!', [
-      `Mosse: ${this.moves}   Tempo: ${formatTime(seconds)}`,
-      `Record: ${bestMoves} mosse · ${formatTime(bestTime)}`,
+    this.endScreen(tr('COMPLETATO!'), [
+      tr`Mosse: ${this.moves}   Tempo: ${formatTime(seconds)}`,
+      tr`Record: ${bestMoves} mosse · ${formatTime(bestTime)}`,
     ], { newRecord: recMoves || recTime, win: true });
   }
 
@@ -148,9 +149,9 @@ export default class Puzzle15Scene extends ArcadeScene {
       g.fillStyle(lerpColor(base, WHITE, 0.25), 1); g.fillRect(x + 10, y + 5, TILE - 20, 2);
       this.numbers[v - 1].setPosition(x + TILE / 2, y + TILE / 2).setColor(correct ? WHITE : color);
     });
-    this.txtMoves.setText(`MOSSE ${this.moves}`);
-    this.txtTime.setText(`TEMPO ${this.timer}`);
-    this.txtPlace.setText(`AL POSTO ${inPlace}/15`);
-    this.txtBest.setText(`RECORD ${this.bestMoves ? `${this.bestMoves} · ${formatTime(this.bestTime || 0)}` : '--'}`);
+    this.txtMoves.setText(tr`MOSSE ${this.moves}`);
+    this.txtTime.setText(tr`TEMPO ${this.timer}`);
+    this.txtPlace.setText(tr`AL POSTO ${inPlace}/15`);
+    this.txtBest.setText(tr`RECORD ${this.bestMoves ? `${this.bestMoves} · ${formatTime(this.bestTime || 0)}` : '--'}`);
   }
 }

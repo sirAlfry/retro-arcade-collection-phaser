@@ -7,7 +7,7 @@
  *   * 9 tessere con miniature (anima solo quella selezionata);
  *   * pannello informativo con descrizione, comandi e record;
  *   * crediti scorrevoli, ultimo gioco ricordato, avvio diretto con 1-9,
- *     M audio on/off, V filtro CRT, F11 schermo intero.
+ *     M audio on/off, V filtro CRT, L lingua, F11 schermo intero.
  * Su smartphone e tablet: si tocca la tessera; crediti, audio e CRT hanno
  * i loro pulsanti nel gamepad virtuale.
  */
@@ -24,6 +24,7 @@ import {
   W, H, WHITE, TEXT, TEXT_DIM, BG_DARK, NEON_CYAN, NEON_MAGENTA, NEON_YELLOW, NEON_GREEN,
   NEON_RED, NEON_BLUE, NEON_ORANGE, NEON_PURPLE, css, lerpColor, fromRgb,
 } from '../core/palette.js';
+import { tr, lang, toggleLang } from '../core/i18n.js';
 
 export const VERSION = '3.0.0';
 
@@ -46,27 +47,27 @@ export const tileRects = () => GAMES.map((_, i) => ({
 
 const CREDITS = [
   ['h', 'RETRO ARCADE COLLECTION'],
-  ['t', `Versione ${VERSION} · edizione web`],
+  ['t', tr`Versione ${VERSION} · edizione web`],
   ['s', ''],
-  ['h', 'IDEATO E SVILUPPATO DA'],
+  ['h', tr('IDEATO E SVILUPPATO DA')],
   ['t', 'Sir Alfry  (Alfredo De Donno)'],
   ['s', ''],
-  ['h', 'TECNOLOGIE'],
+  ['h', tr('TECNOLOGIE')],
   ['t', 'JavaScript (ES Modules)  ·  Phaser 4'],
-  ['t', 'Effetti sonori sintetizzati in tempo reale (Web Audio)'],
-  ['t', 'Font bitmap 5x7 disegnato a mano'],
-  ['t', 'AI Minimax / Alpha-Beta con tabella di trasposizione'],
-  ['t', 'Gamepad virtuale touch  ·  PWA giocabile offline'],
+  ['t', tr('Effetti sonori sintetizzati in tempo reale (Web Audio)')],
+  ['t', tr('Font bitmap 5x7 disegnato a mano')],
+  ['t', tr('AI Minimax / Alpha-Beta con tabella di trasposizione')],
+  ['t', tr('Gamepad virtuale touch  ·  PWA giocabile offline')],
   ['s', ''],
-  ['h', 'I GIOCHI'],
+  ['h', tr('I GIOCHI')],
   ...GAMES.map((g) => ['t', g.name]),
   ['s', ''],
-  ['h', 'SEGUIMI'],
+  ['h', tr('SEGUIMI')],
   ['t', 'Instagram: instagram.com/sir_alfry'],
   ['t', 'ArtStation: artstation.com/siralfry'],
   ['t', 'GitHub: github.com/sirAlfry'],
   ['s', ''],
-  ['h', 'GRAZIE PER AVER GIOCATO!'],
+  ['h', tr('GRAZIE PER AVER GIOCATO!')],
   ['s', ''], ['s', ''],
 ];
 
@@ -257,7 +258,7 @@ export default class LauncherScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(BG_DARK);
     this.cameras.main.fadeIn(250, 10, 8, 24);
 
-    useTouchLayout(this, { system: [SYS.info('KeyC'), SYS.sound('KeyM'), SYS.crt('KeyV')] });
+    useTouchLayout(this, { system: [SYS.info('KeyC'), SYS.sound('KeyM'), SYS.crt('KeyV'), SYS.lang('KeyL')] });
     onInputChange(this, () => this.refresh());
     const offSettings = Settings.on((type) => { if (type === 'change') this.refresh(); });
     this.events.once('shutdown', offSettings);
@@ -266,10 +267,10 @@ export default class LauncherScene extends Phaser.Scene {
     const crash = this.registry.get('lastCrash');
     if (crash) {
       this.registry.remove('lastCrash');
-      this.time.delayedCall(300, () => this.messageBox('OPS!', [
-        `${crash.game} si è interrotto per un errore:`,
+      this.time.delayedCall(300, () => this.messageBox(tr('OPS!'), [
+        tr`${crash.game} si è interrotto per un errore:`,
         crash.message.slice(0, 58),
-        'I dettagli sono nella console del browser (F12).',
+        tr('I dettagli sono nella console del browser (F12).'),
       ]));
     }
   }
@@ -337,7 +338,7 @@ export default class LauncherScene extends Phaser.Scene {
     this.creditsLayer = this.add.container(0, 0).setDepth(20).setVisible(false);
     const g = this.add.graphics();
     drawPanel(g, CREDITS_AREA.x, CREDITS_AREA.y, CREDITS_AREA.w, CREDITS_AREA.h, NEON_PURPLE, 200 / 255);
-    const title = ptext(this, W / 2, 44, 'CREDITI', 5, NEON_YELLOW, 'center', { glow: true });
+    const title = ptext(this, W / 2, 44, tr('CREDITI'), 5, NEON_YELLOW, 'center', { glow: true });
     this.creditsHint = ptext(this, W / 2, H - 30, '', 2, TEXT_DIM, 'center');
     this.creditItems = CREDITS.map(([kind, text]) => {
       if (kind === 'h') return ptext(this, W / 2, 0, text, 3, NEON_CYAN, 'midtop');
@@ -385,6 +386,7 @@ export default class LauncherScene extends Phaser.Scene {
     else if (code === 'ArrowUp' || code === 'KeyW') this.moveSelection(0, -1);
     else if (code === 'KeyC') this.openCredits();
     else if (code === 'KeyM') Settings.toggleSound();
+    else if (code === 'KeyL') toggleLang();
     else if (code === 'KeyV') { Settings.toggleCrt(); Audio.play('select'); }
     else if (/^(Digit|Numpad)[1-9]$/.test(code)) {
       const idx = Number(code.slice(-1)) - 1;
@@ -445,14 +447,14 @@ export default class LauncherScene extends Phaser.Scene {
     this.gInfo.clear();
     drawPanel(this.gInfo, INFO.x, INFO.y, INFO.w, INFO.h, game.accent, 215 / 255, 10);
     this.infoName.setText(game.name.toUpperCase()).setColor(game.accent);
-    this.infoRecord.setText(game.record(this.records) || 'NESSUN RECORD... ANCORA!');
+    this.infoRecord.setText(game.record(this.records) || tr('NESSUN RECORD... ANCORA!'));
     this.infoDesc.setText(game.description);
     const ctrl = isTouchUI() ? game.touch : game.controls;
     this.infoCtrl.forEach((t, k) => t.setText(ctrl[k] || ''));
     this.footer.setText(isTouchUI()
-      ? `TOCCA UN GIOCO PER INIZIARE · PULSANTI: CREDITI · AUDIO ${Settings.sound ? 'ON' : 'OFF'} · CRT`
-      : `↑↓←→ SCEGLI · INVIO GIOCA · 1-9 DIRETTO · C CREDITI · M AUDIO ${Settings.sound ? 'ON' : 'OFF'} · V CRT · F11 SCHERMO INTERO`);
-    this.creditsHint.setText(isTouchUI() ? 'TOCCA PER TORNARE AL MENU' : 'ESC / B / C: TORNA AL MENU');
+      ? tr`TOCCA UN GIOCO PER INIZIARE · PULSANTI: CREDITI · AUDIO ${Settings.sound ? 'ON' : 'OFF'} · CRT`
+      : tr`↑↓←→ SCEGLI · INVIO GIOCA · 1-9 DIRETTO · C CREDITI · M AUDIO ${Settings.sound ? 'ON' : 'OFF'} · V CRT · F11 SCHERMO INTERO · L ${lang === 'it' ? 'ENGLISH' : 'ITALIANO'}`);
+    this.creditsHint.setText(isTouchUI() ? tr('TOCCA PER TORNARE AL MENU') : tr('ESC / B / C: TORNA AL MENU'));
     // nel menu crediti si vede solo lo sfondo + il pannello dei crediti
     [this.title, this.subtitle, this.gTiles, this.gInfo, this.infoName, this.infoRecord, this.infoDesc,
       ...this.infoCtrl, this.footer, ...this.labels, ...this.numbers].forEach((o) => o.setVisible(main));

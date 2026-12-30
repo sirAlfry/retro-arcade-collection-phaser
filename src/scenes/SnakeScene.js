@@ -19,6 +19,7 @@ import {
   W, H, WHITE, BLACK, TEXT_DIM, NEON_GREEN, NEON_RED, NEON_BLUE, NEON_CYAN, NEON_YELLOW, NEON_ORANGE,
   fromRgb, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const DIRECTIONS = {
   ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
@@ -66,8 +67,8 @@ export default class SnakeScene extends ArcadeScene {
     this.txtBest = ptext(this, W / 2, HUD_H / 2, '', 2, NEON_YELLOW, 'center').setDepth(10);
     this.txtLen = ptext(this, W - 12, HUD_H / 2, '', 2, NEON_GREEN, 'midright').setDepth(10);
     this.gStart = this.add.graphics().setDepth(20);
-    this.txtStart1 = ptext(this, W / 2, H / 2 + 50, 'PREMI UNA FRECCIA', 3, WHITE, 'center').setDepth(21);
-    this.txtStart2 = ptext(this, W / 2, H / 2 + 78, 'PER INIZIARE', 2, TEXT_DIM, 'center').setDepth(21);
+    this.txtStart1 = ptext(this, W / 2, H / 2 + 50, tr('PREMI UNA FRECCIA'), 3, WHITE, 'center').setDepth(21);
+    this.txtStart2 = ptext(this, W / 2, H / 2 + 78, tr('PER INIZIARE'), 2, TEXT_DIM, 'center').setDepth(21);
     this.newGame();
   }
 
@@ -121,8 +122,8 @@ export default class SnakeScene extends ArcadeScene {
     const newRecord = recordBest(this.store, 'snake', game.score);
     this.best = Math.max(this.best, game.score);
     this.endScreen('GAME OVER', [
-      `Punteggio: ${game.score}   Lunghezza: ${game.body.length}`,
-      `Record: ${this.best}`,
+      tr`Punteggio: ${game.score}   Lunghezza: ${game.body.length}`,
+      tr`Record: ${this.best}`,
     ], { newRecord });
   }
 
@@ -178,9 +179,9 @@ export default class SnakeScene extends ArcadeScene {
       g.fillStyle(BLACK, 1); g.fillCircle(ex + dx, ey + dy, 1);
     }
     // HUD
-    this.txtScore.setText(`PUNTEGGIO ${game.score}`);
-    this.txtBest.setText(`RECORD ${Math.max(this.best, game.score)}`);
-    this.txtLen.setText(`LUNGHEZZA ${n}`);
+    this.txtScore.setText(tr`PUNTEGGIO ${game.score}`);
+    this.txtBest.setText(tr`RECORD ${Math.max(this.best, game.score)}`);
+    this.txtLen.setText(tr`LUNGHEZZA ${n}`);
     const hud = this.gHud;
     hud.clear();
     if (game.blue) {
@@ -191,7 +192,7 @@ export default class SnakeScene extends ArcadeScene {
     const waiting = !game.started;
     this.gStart.clear();
     if (waiting) drawPanel(this.gStart, W / 2 - 230, H / 2 + 25, 460, 70, NEON_GREEN, 200 / 255);
-    this.txtStart1.setText(pick('PREMI UNA FRECCIA', 'TOCCA LA CROCE')).setVisible(waiting);
-    this.txtStart2.setText(pick('PER INIZIARE', 'O FAI SWIPE PER INIZIARE')).setVisible(waiting);
+    this.txtStart1.setText(pick(tr('PREMI UNA FRECCIA'), tr('TOCCA LA CROCE'))).setVisible(waiting);
+    this.txtStart2.setText(pick(tr('PER INIZIARE'), tr('O FAI SWIPE PER INIZIARE'))).setVisible(waiting);
   }
 }

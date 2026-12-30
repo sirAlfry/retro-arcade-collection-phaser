@@ -20,6 +20,7 @@ import { GameAI, TicTacToeState, winningLine } from '../logic/gameAI.js';
 import {
   W, H, WHITE, TEXT_DIM, NEON_RED, NEON_BLUE, NEON_PURPLE, NEON_GREEN, NEON_YELLOW, NEON_MAGENTA, fromRgb,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const CELL = 150;
 const BOARD = CELL * 3;
@@ -28,8 +29,8 @@ const OFF_Y = 52;
 const CPU_DELAY = 0.45;
 const STROKE_TIME = 0.18;
 const LEVELS = ['easy', 'medium', 'hard'];
-const LEVEL_NAMES = { easy: 'FACILE', medium: 'MEDIO', hard: 'IMPOSSIBILE' };
-const MODES = ['VS CPU · FACILE', 'VS CPU · MEDIO', 'VS CPU · IMPOSSIBILE', '2 GIOCATORI'];
+const LEVEL_NAMES = { easy: tr('FACILE'), medium: tr('MEDIO'), hard: tr('IMPOSSIBILE') };
+const MODES = [tr('VS CPU · FACILE'), tr('VS CPU · MEDIO'), tr('VS CPU · IMPOSSIBILE'), tr('2 GIOCATORI')];
 const GOLD = fromRgb(255, 230, 60);
 
 const cellRect = (r, c) => ({ x: OFF_X + c * CELL, y: OFF_Y + r * CELL, w: CELL, h: CELL });
@@ -68,7 +69,7 @@ export default class TicTacToeScene extends ArcadeScene {
   }
 
   async setup() {
-    const choice = await this.selectMenu('TIC TAC TOE', MODES, ['X sei tu, O è la CPU o il tuo amico'], 1);
+    const choice = await this.selectMenu('TIC TAC TOE', MODES, [tr('X sei tu, O è la CPU o il tuo amico')], 1);
     if (choice === null) return;
     this.vsCpu = choice < 3;
     this.level = LEVELS[Math.min(choice, 2)];
@@ -147,7 +148,7 @@ export default class TicTacToeScene extends ArcadeScene {
     if (e.repeat && !code.startsWith('Arrow')) return;
     if (code === 'Tab') {
       this.vsCpu = !this.vsCpu;
-      Settings.notify(this.vsCpu ? 'MODALITÀ: VS CPU' : 'MODALITÀ: 2 GIOCATORI');
+      Settings.notify(this.vsCpu ? tr('MODALITÀ: VS CPU') : tr('MODALITÀ: 2 GIOCATORI'));
       this.newRound(false);
     } else if (['Digit1', 'Digit2', 'Digit3', 'Numpad1', 'Numpad2', 'Numpad3'].includes(code)) {
       this.setLevel(LEVELS[Number(code.slice(-1)) - 1]);
@@ -198,10 +199,10 @@ export default class TicTacToeScene extends ArcadeScene {
   draw() {
     const t = this.t;
     // tabellone dei punteggi
-    const left = this.vsCpu ? 'X (TU)' : 'X (G1)';
-    const right = this.vsCpu ? `O (CPU ${LEVEL_NAMES[this.level]})` : 'O (G2)';
+    const left = this.vsCpu ? tr('X (TU)') : tr('X (G1)');
+    const right = this.vsCpu ? `O (CPU ${LEVEL_NAMES[this.level]})` : tr('O (G2)');
     this.txtLeft.setText(`${left}  ${this.tally.x}`);
-    this.txtDraw.setText(`PARI ${this.tally.draw}`);
+    this.txtDraw.setText(tr`PARI ${this.tally.draw}`);
     this.txtRight.setText(`${this.tally.o}  ${right}`);
 
     // griglia
@@ -256,23 +257,23 @@ export default class TicTacToeScene extends ArcadeScene {
     pg.clear();
     if (this.over) {
       let text, color;
-      if (this.winner === 0) [text, color] = ['PAREGGIO!', NEON_YELLOW];
-      else if (this.vsCpu && this.winner === 1) [text, color] = ['HAI VINTO!', NEON_GREEN];
-      else if (this.vsCpu) [text, color] = ['VINCE LA CPU!', NEON_MAGENTA];
-      else [text, color] = this.winner === 1 ? ['VINCE X!', NEON_RED] : ['VINCE O!', NEON_BLUE];
+      if (this.winner === 0) [text, color] = [tr('PAREGGIO!'), NEON_YELLOW];
+      else if (this.vsCpu && this.winner === 1) [text, color] = [tr('HAI VINTO!'), NEON_GREEN];
+      else if (this.vsCpu) [text, color] = [tr('VINCE LA CPU!'), NEON_MAGENTA];
+      else [text, color] = this.winner === 1 ? [tr('VINCE X!'), NEON_RED] : [tr('VINCE O!'), NEON_BLUE];
       const bx = W / 2 - 260, by = H - 6 - 64;
       drawPanel(pg, bx, by, 520, 64, color, 230 / 255);
       this.txtResult.setText(text).setColor(color).setPosition(W / 2, by + 20).setVisible(true);
-      this.txtHint.setText(pick('INVIO / CLIC: NUOVA PARTITA   ESC: PAUSA', 'TOCCA PER UNA NUOVA PARTITA'))
+      this.txtHint.setText(pick(tr('INVIO / CLIC: NUOVA PARTITA   ESC: PAUSA'), tr('TOCCA PER UNA NUOVA PARTITA')))
         .setPosition(W / 2, by + 46).setVisible(true);
       this.txtStatus.setVisible(false);
     } else {
       let msg, color;
       if (this.vsCpu && this.turn === -1) {
-        msg = `LA CPU STA PENSANDO${'.'.repeat(1 + (Math.floor(t * 4) % 3))}`;
+        msg = tr`LA CPU STA PENSANDO${'.'.repeat(1 + (Math.floor(t * 4) % 3))}`;
         color = NEON_BLUE;
       } else {
-        msg = this.vsCpu ? 'TOCCA A TE (X)' : `TOCCA A ${this.turn === 1 ? 'X' : 'O'}`;
+        msg = this.vsCpu ? tr('TOCCA A TE (X)') : tr`TOCCA A ${this.turn === 1 ? 'X' : 'O'}`;
         color = this.turn === 1 ? NEON_RED : NEON_BLUE;
       }
       this.txtStatus.setText(msg).setColor(color).setVisible(true);

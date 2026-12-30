@@ -36,6 +36,7 @@ import { useTouchLayout, SYS, pick } from './SceneKit.js';
 import { findGame } from './catalog.js';
 import { getStore } from '../core/scores.js';
 import { BG, MAX_DT, NEON_CYAN, NEON_GREEN, NEON_MAGENTA } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 export default class ArcadeScene extends Phaser.Scene {
   constructor(key) {
@@ -153,15 +154,15 @@ export default class ArcadeScene extends Phaser.Scene {
     if (!this.canInput()) return;
     Audio.play('pause');
     const choice = await this.menu({
-      title: 'PAUSA',
+      title: tr('PAUSA'),
       subtitle: this.info.name.toUpperCase(),
       info: this.commandLines(),
       options: [
-        { label: 'RIPRENDI', value: 'resume' },
-        { label: 'RICOMINCIA', value: 'restart' },
-        { label: () => `AUDIO: ${Audio.enabled ? 'ON' : 'OFF'}`, value: 'toggle_sound' },
-        { label: () => `FILTRO CRT: ${Settings.crt ? 'ON' : 'OFF'}`, value: 'toggle_crt' },
-        { label: 'TORNA AL MENU', value: 'menu' },
+        { label: tr('RIPRENDI'), value: 'resume' },
+        { label: tr('RICOMINCIA'), value: 'restart' },
+        { label: () => tr`AUDIO: ${Audio.enabled ? 'ON' : 'OFF'}`, value: 'toggle_sound' },
+        { label: () => tr`FILTRO CRT: ${Settings.crt ? 'ON' : 'OFF'}`, value: 'toggle_crt' },
+        { label: tr('TORNA AL MENU'), value: 'menu' },
       ],
       hotkeys: { KeyR: 'restart', KeyM: 'menu', KeyP: 'resume' },
       cancelValue: 'resume',
@@ -184,8 +185,8 @@ export default class ArcadeScene extends Phaser.Scene {
       title,
       info: lines,
       titleColor: win ? NEON_GREEN : NEON_MAGENTA,
-      subtitle: newRecord ? '★ NUOVO RECORD! ★' : null,
-      options: [{ label: 'GIOCA ANCORA', value: 'restart' }, { label: 'TORNA AL MENU', value: 'menu' }],
+      subtitle: newRecord ? tr('★ NUOVO RECORD! ★') : null,
+      options: [{ label: tr('GIOCA ANCORA'), value: 'restart' }, { label: tr('TORNA AL MENU'), value: 'menu' }],
       hotkeys: { KeyR: 'restart', KeyM: 'menu' },
       cancelValue: 'menu',
       inputDelay: 0.6,

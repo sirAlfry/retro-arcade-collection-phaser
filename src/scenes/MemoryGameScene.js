@@ -18,6 +18,7 @@ import { SIZES, ICONS, HUD_H, FLIP_SPEED, MISMATCH_DELAY, deal } from '../logic/
 import {
   W, WHITE, BLACK, NEON_GREEN, NEON_RED, NEON_MAGENTA, NEON_YELLOW, NEON_CYAN, fromRgb, lerpColor, css,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const BACK = fromRgb(60, 30, 110);
 const STRIPE = fromRgb(85, 45, 150);
@@ -45,7 +46,7 @@ export default class MemoryGameScene extends ArcadeScene {
   touchLayout() { return { system: [SYS.pause(), SYS.restart()] }; }
 
   async setup() {
-    const choice = await this.selectMenu('MEMORY', SIZES.map((s) => s.label), ['Scegli la dimensione della griglia'], 1);
+    const choice = await this.selectMenu('MEMORY', SIZES.map((s) => tr(s.label)), [tr('Scegli la dimensione della griglia')], 1);
     if (choice === null) return;
     this.size = SIZES[choice];
     this.recordKey = `memory_moves_${this.size.key}`;
@@ -157,9 +158,9 @@ export default class MemoryGameScene extends ArcadeScene {
   finish() {
     const newRecord = recordBest(this.store, this.recordKey, this.moves, true);
     const best = getBest(this.store, this.recordKey, this.moves);
-    this.endScreen('HAI VINTO!', [
-      `Mosse: ${this.moves} (minimo possibile: ${this.cards.length / 2})   Tempo: ${this.timer}`,
-      `Record (${this.size.label.split(' ')[0].toLowerCase()}): ${best} mosse`,
+    this.endScreen(tr('HAI VINTO!'), [
+      tr`Mosse: ${this.moves} (minimo possibile: ${this.cards.length / 2})   Tempo: ${this.timer}`,
+      tr`Record (${tr(this.size.label).split(' ')[0].toLowerCase()}): ${best} mosse`,
     ], { newRecord, win: true });
   }
 
@@ -215,9 +216,9 @@ export default class MemoryGameScene extends ArcadeScene {
     });
     const total = this.cards.length / 2;
     const done = this.cards.filter((c) => c.matched).length / 2;
-    this.txtMoves.setText(`MOSSE ${this.moves}`);
-    this.txtTime.setText(`TEMPO ${this.timer}`);
-    this.txtPairs.setText(`COPPIE ${done}/${total}`);
-    this.txtBest.setText(`RECORD ${this.best || '--'}`);
+    this.txtMoves.setText(tr`MOSSE ${this.moves}`);
+    this.txtTime.setText(tr`TEMPO ${this.timer}`);
+    this.txtPairs.setText(tr`COPPIE ${done}/${total}`);
+    this.txtBest.setText(tr`RECORD ${this.best || '--'}`);
   }
 }

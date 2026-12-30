@@ -4,7 +4,7 @@
  * recente (niente file vecchi dopo un aggiornamento); senza rete si usa la cache.
  * Viene registrato da src/main.js solo su HTTPS (es. GitHub Pages), mai su localhost.
  */
-const CACHE = 'retro-arcade-v4';   // cambia a ogni versione: i vecchi file vengono eliminati
+const CACHE = 'retro-arcade-v5';   // cambia a ogni versione: i vecchi file vengono eliminati
 
 const CORE = [
   './',
@@ -15,6 +15,7 @@ const CORE = [
   './assets/icons/favicon-32.png',
   './src/main.js',
   './src/lib/phaser.esm.min.js',
+  './src/core/i18n.js',
   './src/core/palette.js',
   './src/core/pixelFont.js',
   './src/core/scores.js',

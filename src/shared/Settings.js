@@ -8,6 +8,7 @@
  */
 import Audio from './Audio.js';
 import { getStore } from '../core/scores.js';
+import { tr } from '../core/i18n.js';
 
 const values = { sound: true, crt: true };
 let loaded = false;
@@ -37,7 +38,7 @@ const Settings = {
     Audio.enabled = values.sound;
     getStore().setSetting('sound', values.sound);
     if (values.sound) Audio.play('select');
-    Settings.notify(values.sound ? 'AUDIO ON' : 'AUDIO OFF');
+    Settings.notify(values.sound ? tr('AUDIO ON') : tr('AUDIO OFF'));
     emit('change', 'sound');
     return values.sound;
   },
@@ -46,7 +47,7 @@ const Settings = {
   toggleCrt() {
     values.crt = !values.crt;
     getStore().setSetting('crt', values.crt);
-    Settings.notify(values.crt ? 'FILTRO CRT ON' : 'FILTRO CRT OFF');
+    Settings.notify(values.crt ? tr('FILTRO CRT ON') : tr('FILTRO CRT OFF'));
     emit('change', 'crt');
     return values.crt;
   },

@@ -5,6 +5,7 @@
  * console compare anche un solo errore.
  *
  *   npm run test:smoke                 # verifica
+ *   npm run test:smoke -- --en         # la stessa verifica in inglese
  *   npm run screenshots                # verifica + salva le immagini in docs/screenshots
  *
  * Requisiti (una volta sola):
@@ -29,6 +30,7 @@ try {
 
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const SHOTS = process.argv.includes('--shots');
+const LOCALE = process.argv.includes('--en') ? 'en-US' : 'it-IT';   // il gioco segue la lingua del browser
 const SHOT_DIR = path.join(ROOT, 'docs', 'screenshots');
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -86,7 +88,7 @@ async function run() {
     }
     throw err;
   }
-  const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+  const page = await browser.newPage({ viewport: { width: 800, height: 600 }, locale: LOCALE });
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -146,6 +148,16 @@ async function run() {
   const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('retro_arcade') || '{}').settings);
   if (!settings || settings.sound !== false || settings.crt !== false) errors.push(`impostazioni non salvate: ${JSON.stringify(settings)}`);
   check('crediti, audio e CRT (impostazioni salvate)');
+
+  // L cambia lingua, la salva e ricarica la pagina
+  const pageLang = () => page.evaluate(() => document.documentElement.lang);
+  const before = await pageLang();
+  if (before !== LOCALE.slice(0, 2)) errors.push(`lingua iniziale: ${before}`);
+  await Promise.all([page.waitForEvent('load'), page.keyboard.press('KeyL')]);
+  await page.waitForFunction(() => window.__retro?.activeScene() === 'LauncherScene', null, { timeout: 15000 });
+  const after = await pageLang();
+  if (after === before) errors.push(`la lingua non è cambiata: ${after}`);
+  check('cambio lingua');
 
   await browser.close();
   server.close();

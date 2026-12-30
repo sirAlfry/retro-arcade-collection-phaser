@@ -22,6 +22,7 @@ import {
   W, WHITE, BLACK, TEXT_DIM, GRAY_DARK, NEON_PURPLE, NEON_CYAN, NEON_YELLOW, NEON_MAGENTA, NEON_GREEN,
   css, fromRgb, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const CELL = 26;
 const BOARD_W = COLUMNS * CELL;
@@ -74,7 +75,7 @@ export default class TetrisScene extends ArcadeScene {
       system: [SYS.pause(), SYS.restart()],
       dpad: { left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown', mode: 'hold' },
       actions: [
-        { icon: 'rotate', label: 'Ruota', key: 'ArrowUp', big: true },
+        { icon: 'rotate', label: tr('Ruota'), key: 'ArrowUp', big: true },
         { icon: 'drop', label: 'Drop', key: 'Space' },
         { label: 'HOLD', sub: 'Hold', key: 'KeyC' },
       ],
@@ -101,7 +102,7 @@ export default class TetrisScene extends ArcadeScene {
 
     // pannello sinistro: statistiche + hold
     const lx = OFF_X - 230;
-    this.stats = ['PUNTEGGIO', 'RECORD', 'LIVELLO', 'LINEE'].map((label, i) => {
+    this.stats = [tr('PUNTEGGIO'), tr('RECORD'), tr('LIVELLO'), tr('LINEE')].map((label, i) => {
       ptext(this, lx, OFF_Y + i * 62, label, 2, TEXT_DIM).setDepth(3);
       return ptext(this, lx, OFF_Y + i * 62 + 22, '', 3, i === 1 ? NEON_YELLOW : NEON_CYAN).setDepth(3);
     });
@@ -110,13 +111,13 @@ export default class TetrisScene extends ArcadeScene {
     // pannello destro: prossimi pezzi + aiuto
     const rx = OFF_X + BOARD_W + 30;
     this.nextBox = { x: rx, y: OFF_Y, w: 180, h: 300 };
-    ptext(this, rx + 90, OFF_Y + 10, 'PROSSIMI', 2, TEXT_DIM, 'midtop').setDepth(3);
+    ptext(this, rx + 90, OFF_Y + 10, tr('PROSSIMI'), 2, TEXT_DIM, 'midtop').setDepth(3);
     const help = this.add.text(rx, OFF_Y + 330, '', {
       fontFamily: FONT, fontSize: '15px', color: css(TEXT_DIM), lineSpacing: 5,
     }).setDepth(3);
     bindHint(this, help,
-      '← → muovi\n↑ X / Z ruota\n↓ soft drop\nSPAZIO hard drop\nC / SHIFT hold\nESC pausa',
-      'Trascina: muovi\nTocca: ruota\nSwipe giù: drop\nHOLD: tieni da parte');
+      tr('← → muovi\n↑ X / Z ruota\n↓ soft drop\nSPAZIO hard drop\nC / SHIFT hold\nESC pausa'),
+      tr('Trascina: muovi\nTocca: ruota\nSwipe giù: drop\nHOLD: tieni da parte'));
     bindHint(this, this.holdLabel, 'HOLD (C)', 'HOLD');
     this.newGame();
   }
@@ -184,7 +185,7 @@ export default class TetrisScene extends ArcadeScene {
         }
       } else if (ev === 'levelup') {
         Audio.play('levelup');
-        this.popups.add(`LIVELLO ${g.level}`, W / 2, OFF_Y + BOARD_H / 3, NEON_GREEN, 1.4, 3);
+        this.popups.add(tr`LIVELLO ${g.level}`, W / 2, OFF_Y + BOARD_H / 3, NEON_GREEN, 1.4, 3);
       }
     }
   }
@@ -203,8 +204,8 @@ export default class TetrisScene extends ArcadeScene {
         const newRecord = recordBest(this.store, 'tetris', g.score);
         this.best = Math.max(this.best, g.score);
         this.endScreen('GAME OVER', [
-          `Punteggio: ${g.score}   Linee: ${g.lines}   Livello: ${g.level}`,
-          `Record: ${this.best}`,
+          tr`Punteggio: ${g.score}   Linee: ${g.lines}   Livello: ${g.level}`,
+          tr`Record: ${this.best}`,
         ], { newRecord }).then(() => { this._ended = false; });
       }
     }

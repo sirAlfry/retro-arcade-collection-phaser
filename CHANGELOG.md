@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti al progetto sono documentate qui.
 Il formato segue [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/)
 e il progetto adotta il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [Non rilasciato]
+
+### Aggiunto
+
+- **Interfaccia in inglese** (`src/core/i18n.js`): la lingua segue il browser e si
+  cambia dal launcher con `L` o con il pulsante *EN* / *IT*; la scelta viene salvata.
+- Test che controlla che ogni testo del gioco abbia la traduzione.
+
 ## [3.0.0] - 2026-10-24
 
 Allineamento completo alla **versione Python 3.0.0**: stessa grafica, stesse

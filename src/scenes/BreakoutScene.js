@@ -19,6 +19,7 @@ import { BREAKOUT, buildBricks, circleHitsRect, LEVELS } from '../logic/arcade.j
 import {
   W, H, WHITE, BLACK, TEXT_DIM, NEON_ORANGE, NEON_CYAN, NEON_YELLOW, NEON_GREEN, NEON_RED, lerpColor,
 } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const {
   HUD_H, FIELD, PADDLE_W, PADDLE_W_WIDE, PADDLE_H, PADDLE_Y, PADDLE_SPEED, BALL_R, BALL_SPEED, BALL_SPEED_MAX,
@@ -36,7 +37,7 @@ export default class BreakoutScene extends ArcadeScene {
     return {
       system: [SYS.pause(), SYS.restart()],
       dpad: { left: 'ArrowLeft', right: 'ArrowRight', axis: 'x', mode: 'hold' },
-      actions: [{ icon: 'play', label: 'Lancia', key: 'Space', big: true }],
+      actions: [{ icon: 'play', label: tr('Lancia'), key: 'Space', big: true }],
     };
   }
 
@@ -177,9 +178,9 @@ export default class BreakoutScene extends ArcadeScene {
     const s = this.s;
     Audio.play('powerup');
     const px = s.paddleX;
-    if (kind === 'L') { s.wideTimer = 12; this.popups.add('PADDLE LARGO!', px, PADDLE_Y - 30, NEON_GREEN, 1); }
-    else if (kind === 'S') { s.slowTimer = 9; this.popups.add('RALLENTATORE!', px, PADDLE_Y - 30, NEON_YELLOW, 1); }
-    else if (kind === '♥') { s.lives = Math.min(MAX_LIVES, s.lives + 1); this.popups.add('+1 VITA!', px, PADDLE_Y - 30, NEON_RED, 1); }
+    if (kind === 'L') { s.wideTimer = 12; this.popups.add(tr('PADDLE LARGO!'), px, PADDLE_Y - 30, NEON_GREEN, 1); }
+    else if (kind === 'S') { s.slowTimer = 9; this.popups.add(tr('RALLENTATORE!'), px, PADDLE_Y - 30, NEON_YELLOW, 1); }
+    else if (kind === '♥') { s.lives = Math.min(MAX_LIVES, s.lives + 1); this.popups.add(tr('+1 VITA!'), px, PADDLE_Y - 30, NEON_RED, 1); }
     else if (kind === 'M') {
       const extra = [];
       for (const b of s.balls) {
@@ -191,7 +192,7 @@ export default class BreakoutScene extends ArcadeScene {
         }
       }
       s.balls.push(...extra.slice(0, Math.max(0, MAX_BALLS - s.balls.length)));
-      this.popups.add('MULTI-PALLA!', px, PADDLE_Y - 30, NEON_CYAN, 1);
+      this.popups.add(tr('MULTI-PALLA!'), px, PADDLE_Y - 30, NEON_CYAN, 1);
     }
   }
 
@@ -238,12 +239,12 @@ export default class BreakoutScene extends ArcadeScene {
       const bonus = 250 * s.level;
       s.score += bonus;
       Audio.play('win');
-      this.popups.add(`LIVELLO COMPLETATO! +${bonus}`, W / 2, H / 2, NEON_GREEN, 1.6, 3);
+      this.popups.add(tr`LIVELLO COMPLETATO! +${bonus}`, W / 2, H / 2, NEON_GREEN, 1.6, 3);
       this.levelDone = 1.2;
     } else if (s.lives <= 0) {
       const newRecord = recordBest(this.store, 'breakout', s.score);
       this.best = Math.max(this.best, s.score);
-      this.endScreen('GAME OVER', [`Punteggio: ${s.score}   Livello raggiunto: ${s.level}`, `Record: ${this.best}`], { newRecord });
+      this.endScreen('GAME OVER', [tr`Punteggio: ${s.score}   Livello raggiunto: ${s.level}`, tr`Record: ${this.best}`], { newRecord });
     }
   }
 
@@ -289,9 +290,9 @@ export default class BreakoutScene extends ArcadeScene {
     g.fillStyle(s.slowTimer > 0 ? NEON_YELLOW : WHITE, 1);
     for (const ball of s.balls) g.fillCircle(ball.x, ball.y, BALL_R);
     // HUD
-    this.txtScore.setText(`PUNTI ${s.score}`);
-    this.txtBest.setText(`RECORD ${Math.max(this.best, s.score)}`);
-    this.txtLevel.setText(`LIVELLO ${s.level}`);
+    this.txtScore.setText(tr`PUNTI ${s.score}`);
+    this.txtBest.setText(tr`RECORD ${Math.max(this.best, s.score)}`);
+    this.txtLevel.setText(tr`LIVELLO ${s.level}`);
     this.txtLives.setText('♥'.repeat(Math.max(0, s.lives)));
     const timers = [];
     if (s.wideTimer > 0) timers.push(['L', s.wideTimer, NEON_GREEN]);
@@ -301,8 +302,8 @@ export default class BreakoutScene extends ArcadeScene {
       t.setVisible(!!tm);
       if (tm) t.setText(`${tm[0]} ${Math.round(tm[1])}`).setColor(tm[2]);
     });
-    this.txtBanner.setText(`LIVELLO ${s.level}`).setVisible(s.bannerTimer > 0);
+    this.txtBanner.setText(tr`LIVELLO ${s.level}`).setVisible(s.bannerTimer > 0);
     const stuck = s.balls.some((b) => b.stuck) && s.bannerTimer <= 0;
-    this.txtLaunch.setText(pick('SPAZIO O CLIC PER LANCIARE', 'TOCCA PER LANCIARE')).setVisible(stuck);
+    this.txtLaunch.setText(pick(tr('SPAZIO O CLIC PER LANCIARE'), tr('TOCCA PER LANCIARE'))).setVisible(stuck);
   }
 }

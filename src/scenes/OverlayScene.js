@@ -13,6 +13,7 @@ import Audio from '../shared/Audio.js';
 import VirtualPad from '../ui/VirtualPad.js';
 import { PixelText } from '../shared/PixelText.js';
 import { W, H, NEON_YELLOW, BG_DARK } from '../core/palette.js';
+import { tr } from '../core/i18n.js';
 
 const CRT_KEY = '__crt_overlay';
 
@@ -121,10 +122,10 @@ export default class OverlayScene extends Phaser.Scene {
         a.click();
         a.remove();
         Audio.play('blip');
-        Settings.notify('SCREENSHOT SALVATO');
+        Settings.notify(tr('SCREENSHOT SALVATO'));
       });
     } catch {
-      Settings.notify('SCREENSHOT NON RIUSCITO');
+      Settings.notify(tr('SCREENSHOT NON RIUSCITO'));
     }
   }
 
